@@ -31,3 +31,4 @@ les traductions dans unda/i18n.py et le diagnostic dans unda/ports.py.
 Aucune ouverture de port. Correction limitée au périphérique identifié après
 confirmation et authentification Linux, sans élargir les droits du groupe.
 Ne pas relancer le test UGS réel si un adaptateur est branché.
+- archives/ conserve les anciens paquets et leurs inventaires hors Git. docs/INSTALLATION.md accompagne le ZIP Lubuntu.

@@ -1,7 +1,7 @@
 """UndA · poste opérateur hors ligne, GTK 3."""
 import os,sys,threading,math,subprocess,shutil
 from pathlib import Path
-from . import core, bridge, session
+from . import core, bridge, session, power, workflow
 import gi
 gi.require_version('Gtk','3.0')
 gi.require_version('Gdk','3.0')
@@ -85,6 +85,10 @@ class App(Gtk.Window):
         head.add(self.gear)
         head.add(button(tr('Guide'),lambda:Gio.AppInfo.launch_default_for_uri((core.ROOT/'docs'/('guide.html' if prefs.language()=='fr' else 'guide-en.html')).as_uri(),None)))
         outer.add(head)
+        self.supply=None
+        self.alert_key=None
+        self.battery=label()
+        outer.add(self.battery)
         self.panel=box(gap=8)
         self.panel.set_name('panel')
         outer.pack_start(self.panel,True,True,0)
@@ -107,6 +111,8 @@ class App(Gtk.Window):
         self.face=Gtk.ComboBoxText()
         self.face.connect('changed',self.refresh)
         self.row.add(self.face)
+        self.steps=button(tr('Étapes'),self.show_steps)
+        self.row.add(self.steps)
         self.grid=label('','title')
         self.controls.add(self.grid)
         self.frame=label()
@@ -133,8 +139,85 @@ class App(Gtk.Window):
         self.connect('drag-data-received',self.dragged)
         self.show_all()
         self.poll_port()
+        self.poll_power()
+        self.power_timer=GLib.timeout_add_seconds(5,self.poll_power)
+        self.connect('destroy',lambda *_:GLib.source_remove(self.power_timer))
         self.timer=GLib.timeout_add_seconds(5,self.poll_port)
         self.connect('destroy',lambda *_:GLib.source_remove(self.timer))
+
+    def bookmark(self,reason,step):
+        board,face=self.board.get_active_id(),self.face.get_active_id()
+        raw,settings=self.selection()
+        attempt=None
+        if self.folder:
+            data=core.read(self.folder/'session.json')
+            if (data['pin'],data['board'],data['face'])==(self.pin,board,face):
+                attempt=self.folder.name
+        workflow.checkpoint(self.pin,board,face,settings,step,self.supply,reason,attempt)
+
+    def poll_power(self):
+        self.supply=p=power.inspect()
+        state={'Charging':'En charge','Discharging':'Décharge','Full':'Chargée',
+               'Not charging':'Charge inactive'}.get(p.state,'État inconnu')
+        text=tr('Batterie indisponible') if p.percent is None else f'{p.percent} % · '+tr(state)
+        if p.ac is not None:
+            text+=' · '+tr('Secteur' if p.ac else 'Hors secteur')
+        self.battery.set_name('warning' if p.low else 'fine')
+        if p.low:
+            warning=tr('Batterie faible · Aucun arrêt machine. Vérifier UGS immédiatement.')
+            text+='   '+warning
+            key=(self.pin,self.board.get_active_id(),self.face.get_active_id())
+            if key!=self.alert_key:
+                self.set_urgency_hint(True)
+                if self.alert_key is None and shutil.which('notify-send'):
+                    try:
+                        subprocess.Popen(['notify-send','-u','critical','UndA',warning])
+                    except OSError:
+                        pass
+                self.alert_key=key
+                self.saved=False
+                if all(key):
+                    try:
+                        self.bookmark('battery',self.current_step)
+                        self.saved=True
+                    except (OSError,ValueError,KeyError):
+                        pass
+            if all(key):
+                text+=' '+tr('Repère enregistré' if self.saved else 'Échec de sauvegarde')
+        elif p.percent is not None:
+            self.set_urgency_hint(False)
+            self.alert_key=None
+        self.battery.set_text(text)
+        return True
+
+    def show_steps(self):
+        dialog=Gtk.Dialog(title=tr('Étapes'),transient_for=self,modal=True)
+        dialog.add_button(tr('Fermer'),Gtk.ResponseType.CLOSE)
+        dialog.add_button(tr('Enregistrer le repère'),Gtk.ResponseType.OK)
+        area=dialog.get_content_area()
+        area.set_border_width(16)
+        area.set_spacing(14)
+        area.add(label(self.board.get_active_id()+' · '+self.face.get_active_id().upper(),'title'))
+        area.add(label(tr('Suivi manuel uniquement. Aucune commande machine ni reprise automatique.'),'warning'))
+        choices=Gtk.ComboBoxText()
+        for i,value in enumerate(workflow.stages(self.pin,self.board.get_active_id(),
+                                                self.face.get_active_id(),self.selection()[0])):
+            choices.append_text(value)
+            if value==self.current_step:
+                choices.set_active(i)
+        area.add(choices)
+        dialog.set_response_sensitive(Gtk.ResponseType.OK,choices.get_active()>=0)
+        choices.connect('changed',lambda c:dialog.set_response_sensitive(Gtk.ResponseType.OK,c.get_active()>=0))
+        dialog.show_all()
+        if dialog.run()==Gtk.ResponseType.OK:
+            step=choices.get_active_text()
+            try:
+                self.bookmark('manual',step)
+                self.current_step=step
+                self.status.set_text(tr('Repère enregistré')+' · '+step)
+            except (OSError,ValueError,KeyError):
+                self.status.set_text(tr('Échec de sauvegarde'))
+        dialog.destroy()
 
     def appearance(self,*_):
         self.provider.load_from_data(CSS+(style.LIGHT if style.light(self.gtk,self.desktop) else b''))
@@ -160,6 +243,8 @@ class App(Gtk.Window):
             self.status.set_text(tr('Réglages enregistrés'))
 
     def translate(self):
+        self.steps.set_label(tr('Étapes'))
+        self.poll_power()
         self.gear.set_label(tr('Réglages'))
         self.warning.set_text(tr('Palpage et usinage manuels dans UGS. Avant un fichier déjà corrigé, effacer la carte de hauteur et désactiver Apply.'))
         if self.pin:
@@ -254,6 +339,7 @@ class App(Gtk.Window):
     def import_file(self,path,previous=None):
         if self.busy:return
         self.pin=None
+        self.folder=None
         self.controls.hide()
         self.results.hide()
         self.kit.set_text(tr('01   /   IMPORT LOCAL'))
@@ -290,6 +376,13 @@ class App(Gtk.Window):
         mode=tr('Correction FIKA') if core.identity is not None and self.pin in core.PINS else tr('Mode capture')
         self.kit.set_text(self.kit_title+'    /    '+mode)
         raw,s=self.selection()
+        self.current_step=None
+        try:
+            base=core.DATA/'repères'/self.pin/self.board.get_active_id()/self.face.get_active_id()
+            self.current_step=core.read(base/'manual.json')['step']
+        except (OSError,ValueError,KeyError,TypeError):
+            pass
+        self.poll_power()
         x,y=core.shape(s)
         self.grid.set_text(f'{x} × {y} points   ·   {x*y} '+tr('mesures'))
         self.frame.set_text(tr('Pas')+f" {s['stepResolution']:g} mm    X {s['minX']:g} … {s['maxX']:g}    Y {s['minY']:g} … {s['maxY']:g} mm" )
@@ -326,7 +419,12 @@ class App(Gtk.Window):
         msg=tr('Confirmer la fin de la face A, le retournement et le nouveau repère.') if face=='b' else tr('Confirmer la carte et le repère de la face A.')
         if self.pin not in core.PINS or core.identity is None:msg+=' '+tr('Capture seule, sans correction.')
         if not self.ask(board+' · '+face.upper()+'\n'+msg+'\n'+tr('Face vierge, sonde sur outil. UGS fermé. Un relevé neuf sera nécessaire.')):return
+        self.poll_power()
+        if self.supply.low:
+            self.status.set_text(tr('Préparation bloquée · batterie faible'))
+            return
         self.results.hide()
+        self.folder=None
         def notify(text):
             GLib.idle_add(self.status.set_text,tr(text))
         def done(result):

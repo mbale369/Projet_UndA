@@ -7,6 +7,8 @@ from unda.i18n import tr
 def main():
     if sys.argv[1:]==['--doctor']:
         from unda.app import Gtk
+        from unda import power
+        print(power.inspect())
         print('UndA',__version__,'• GTK',Gtk.MAJOR_VERSION,Gtk.MINOR_VERSION,
               tr('Correction FIKA') if core.identity else tr('Mode capture'))
         print('USB',ports.inspect(preferences.current['port']))

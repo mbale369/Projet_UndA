@@ -115,3 +115,17 @@ EN.update({
 'Échec de vérification du retour':'Return verification failed','Journal déjà surveillé.':'Log already monitored.',
 'Préférences et journal présents':'Preferences and log available',
 })
+
+EN.update({
+    'Étapes':'Workflow','Étapes invalides':'Invalid steps','En charge':'Charging',
+    'Décharge':'Discharging','Chargée':'Full','Charge inactive':'Not charging',
+    'État inconnu':'Unknown state','Batterie indisponible':'Battery unavailable',
+    'Secteur':'AC connected','Hors secteur':'AC disconnected',
+    'Batterie faible · Aucun arrêt machine. Vérifier UGS immédiatement.':
+        'Low battery · Machine NOT stopped. Check UGS immediately.',
+    'Repère enregistré':'Bookmark saved','Échec de sauvegarde':'Save failed',
+    'Fermer':'Close','Enregistrer le repère':'Save bookmark',
+    'Suivi manuel uniquement. Aucune commande machine ni reprise automatique.':
+        'Manual tracking only. No machine control or automatic resume.',
+    'Préparation bloquée · batterie faible':'Preparation blocked · low battery',
+})

@@ -1,5 +1,5 @@
 """Rejeu de journaux synthétiques. Aucun lancement d’UGS ni accès série."""
-import os,tempfile
+import os,tempfile,math
 from pathlib import Path
 import sys,threading
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
@@ -23,7 +23,7 @@ def replay(source):
                 print('INFO [com.willwinder.universalgcodesender.model.GUIBackend]: Setting gcode file.',raw,file=f)
                 for i in range(nx):
                     for j in range(ny):
-                        print(f"INFO [SurfaceScanner]: Record ({axis('X',i)}, {axis('Y',j)}, 0.0)",file=f)
+                        print(f"INFO [SurfaceScanner]: Record ({axis('X',i)}, {axis('Y',j)}, {0.05*math.sin(math.pi*i/(nx-1))*math.sin(math.pi*j/(ny-1)):.6f})",file=f)
                 print(bridge.scans.FINISH_MARKER,file=f)
             with log.open('rb') as stream:
                 status=bridge.follow(Mock(),folder,raw,s,lambda _:None,threading.Event(),stream)

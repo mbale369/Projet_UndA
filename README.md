@@ -1,4 +1,4 @@
-# UndA 1.1.2
+# UndA 1.2.0
 
 Assistant graphique hors ligne pour Universal Gcode Sender (UGS) sous Linux.
 Les mesures restent locales. Aucun accès au port série, aucun ordre machine.
@@ -43,28 +43,9 @@ les composants externes absents du dépôt, notamment le moteur FIKA et UGS.
 
 ## Installation du paquet Lubuntu
 
-Transférer le tar.gz et son .sha256, puis depuis leur dossier sur Lubuntu
-avec un compte ordinaire, sans sudo :
-
-    sha256sum -c UndA-1.1.2-Lubuntu.tar.gz.sha256
-    tar -xzf UndA-1.1.2-Lubuntu.tar.gz
-    cd UndA-1.1.2-Lubuntu
-    sh install.sh
-    ~/.local/bin/unda --doctor
-
-Poursuivre uniquement si l’empreinte est correcte. Le contrôle interne vérifie
-les fichiers extraits. Le paquet ne contient ni UGS, ni Java, ni kit de circuit,
-ni mesures. Aucun téléchargement au lancement. Prévoir Python système 3.10+
-avec python3-gi, gir1.2-gtk-3.0 et le lecteur SVG de GdkPixbuf, et pour la
-vérification des futurs exports signés, openssl. Sur le poste cible, vérifier
-la disponibilité de ces paquets avant installation. Aucune installation système
-automatique. Le lanceur UGS Linux 2.1.27 doit être exactement la distribution
-testée. Chemins recherchés dans ~/Applications/UGS/ugsplatform-linux-x64,
-~/Applications/ugsplatform-linux-x64, ~/.local/share/pack-electronique et PATH.
-Si nécessaire, définir UNDA_UGS avec le chemin absolu de bin/ugsplatform.
-Ouvrir et refermer UGS une fois sans machine pour créer les préférences.
-
-L'installation crée ~/.local/lib/unda/1.1.2, ~/.local/bin/unda et
+Suivre [INSTALLATION.md](docs/INSTALLATION.md). Le ZIP privé de transfert peut inclure UGS et le moteur local.
+Le suivi de batterie et les repères manuels ne commandent ni arrêt ni reprise.
+L'installation crée ~/.local/lib/unda/1.2.0, ~/.local/bin/unda et
 ~/.local/share/applications/unda.desktop sans remplacer d’existants.
 Les données sont séparées dans ~/.local/share/unda. Revenir au menu FIKA
 seulement après arrêt sûr, fermeture des applications et contrôle du profil.
@@ -88,10 +69,10 @@ vérifiées par empreinte. Cette variante ne doit pas être redistribuée implic
     /usr/bin/python3 -B prepare.py ../Projet_FIKA
     /usr/bin/python3 -B package.py --with-engine
 
-Depuis une version 1.0.0, 1.1.0 ou 1.1.1 standard, utiliser sh install.sh --upgrade avec le même
+Depuis une version 1.0.0, 1.1.0, 1.1.1 ou 1.1.2 standard, utiliser sh install.sh --upgrade avec le même
 type de paquet. Si le bureau garde en mémoire une ancienne commande, lancer
-`sh install.sh --repair-launchers` depuis les sources correspondant à la 1.1.2.
-Les anciens lanceurs standard des versions 1.0.0, 1.1.0 et 1.1.1 suivent désormais
+`sh install.sh --repair-launchers` depuis les sources correspondant à la 1.2.0.
+Les anciens lanceurs standard des versions 1.0.0, 1.1.0, 1.1.1 et 1.1.2 suivent désormais
 ~/.local/bin/unda. Pour ouvrir volontairement une de ces versions, utiliser
 le fichier UndA-original de son dossier. Les lanceurs personnalisés restent intacts.
 

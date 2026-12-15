@@ -33,3 +33,27 @@ for name in sys.argv[1:]:
             print(a.kit.get_text(),a.board.get_active_id(),a.face.get_active_id(),a.grid.get_text())
     a.resize(660,610)
     shot('kit')
+
+if a.pin:
+    from unittest.mock import patch
+    from unda import core,power,workflow
+    board,face=a.board.get_active_id(),a.face.get_active_id()
+    stages=workflow.stages(a.pin,board,face,a.selection()[0])
+    assert [s[:2] for s in stages]==[f'{i:02}' for i in range(11)]
+    def save_step():
+        for w in Gtk.Window.list_toplevels():
+            if isinstance(w,Gtk.Dialog) and w.get_visible():
+                combo=next(c for c in w.get_content_area().get_children() if isinstance(c,Gtk.ComboBoxText))
+                combo.set_active(4)
+                w.response(Gtk.ResponseType.OK)
+                return False
+        return True
+    GLib.timeout_add(50,save_step)
+    a.steps.clicked()
+    assert a.current_step==stages[4]
+    with patch.object(power,'inspect',return_value=power.Supply(59,'Discharging',False)),patch('subprocess.Popen') as alert:
+        a.poll_power()
+        a.poll_power()
+        assert alert.call_count==1
+        data=core.read(core.DATA/'repères'/a.pin/board/face/'battery.json')
+        assert data['step']==stages[4] and not data['resumable']

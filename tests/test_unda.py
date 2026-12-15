@@ -35,6 +35,18 @@ class Cases(unittest.TestCase):
                        mode='capture',boards={'Exemple':{'a':self.record}})))
             z.writestr('test_RAW.ngc','(fixture)')
             z.writestr('payload.py','raise RuntimeError()')
+    def test_steps(self):
+        from unda import workflow
+        self.record['steps']=['00 Check','09 Inspect']
+        self.kit()
+        pin,_,boards=core.load(self.z)
+        self.assertEqual(workflow.stages(pin,'Exemple','a',boards['Exemple']['a'][0]),self.record['steps'])
+        for invalid in [['a','a'],[''],['x'*97],['a\nb'],{},[42]]:
+            self.record['steps']=invalid
+            self.kit()
+            with self.assertRaises(ValueError):
+                core.load(self.z)
+
     def test_signed_capture_and_return(self):
         self.kit()
         self.data.mkdir()

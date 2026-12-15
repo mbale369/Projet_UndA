@@ -13,6 +13,7 @@ aucune autorisation matérielle :
   "mode": "capture",
   "boards": {"Exemple": {"a": {
     "orientation": "dessus",
+    "steps": ["00 Préparation", "01 Inspection"],
     "origin": "repère décrit dans le dossier de fabrication",
     "raw": "A_RAW.ngc",
     "sha256": "empreinte réelle à fournir par le producteur",
@@ -52,3 +53,4 @@ l’empreinte approuvée. Une rotation de clé n’invalide pas automatiquement 
 approbations antérieures. Après compromission, suspendre les imports et examiner
 les approbations dans ~/.local/share/unda/trust avant réutilisation.
 Les deux kits historiques FIKA R4 ont des empreintes préenregistrées.
+Le champ steps est facultatif par face. Il accepte jusqu’à 32 libellés distincts de 96 caractères maximum. Leur ordre détermine la liste des repères manuels. Aucun libellé ne déclenche une commande.

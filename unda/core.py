@@ -136,6 +136,10 @@ def describe(folder, pin):
         require(re.fullmatch(r'[A-Za-z0-9 _-]{1,64}',key) and set(faces) in ({'a'},{'a','b'}),'Carte invalide')
         boards[key]={}
         for face,info in faces.items():
+            steps=info.get("steps",[])
+            require(isinstance(steps,list) and len(steps)<=32 and all(isinstance(t,str) and
+                    t.isprintable() and 0<len(t.strip())<=96 for t in steps) and
+                    len(set(steps))==len(steps),"Étapes invalides")
             raw=folder/safe(info['raw'])
             require(raw.suffix=='.ngc' and 'RAW' in raw.name and digest(raw)==info['sha256'],'Parcours invalide')
             s=info['settings']
@@ -183,7 +187,7 @@ def attempt(pin,board,face):
     snapshot.unlink()  # Copie de travail créée par cette tentative uniquement.
     title,boards=describe(folder,pin)
     raw,settings=boards[board][face]
-    save(folder/'session.json',dict(pin=pin,board=board,face=face,title=title,raw=str(raw.relative_to(folder))))
+    save(folder/'session.json',dict(pin=pin,board=board,face=face,title=title,settings=settings,raw=str(raw.relative_to(folder))))
     return folder,raw,settings
 
 def trusted(pin):
