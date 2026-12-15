@@ -17,6 +17,31 @@ def wait():
             return
         time.sleep(.05)
     raise TimeoutError()
+def luminance(rgb):
+    def linear(c):
+        v=c/255
+        return v/12.92 if v<=0.04045 else ((v+0.055)/1.055)**2.4
+    return sum(w*linear(c) for w,c in zip((0.2126,0.7152,0.0722),rgb))
+
+def assert_contrast(widget, minimum=7):
+    from collections import Counter
+    top=widget.get_toplevel()
+    x,y=widget.translate_coordinates(top,0,0)
+    w,h=widget.get_allocated_width(),widget.get_allocated_height()
+    pix=Gdk.pixbuf_get_from_window(top.get_window(),x,y,w,h)
+    data=pix.get_pixels()
+    colors=Counter()
+    for row in range(h):
+        start=row*pix.get_rowstride()
+        colors.update(data[i:i+3] for i in range(start,start+w*pix.get_n_channels(),pix.get_n_channels()))
+    bg=colors.most_common(1)[0][0]
+    c=widget.get_style_context().get_color(widget.get_state_flags())
+    fg=bytes(round(v*255) for v in (c.red,c.green,c.blue))
+    low,high=sorted(map(luminance,(fg,bg)))
+    ratio=(high+.05)/(low+.05)
+    print(widget.get_name(),fg.hex(),bg.hex(),round(ratio,2))
+    assert ratio>=minimum,(widget.get_name(),ratio)
+
 def shot(w,n):
     wait()
     win=w.get_window()
@@ -44,10 +69,30 @@ edit('light','en')
 assert a.gear.get_label()=='Settings'
 if len(sys.argv)>1:assert a.face.get_active_id()=='b' and 'side B' in a.action.get_label() and 'Mode capture' not in a.kit.get_text()
 shot(a,'light')
+for widget in (a.status,a.warning,a.port_note,a.kit,a.drop.get_child()):
+    assert_contrast(widget)
+if a.pin:
+    for widget in (a.grid,a.frame,a.action.get_child()):
+        assert_contrast(widget)
 d=settings.Preferences(a)
 shot(d,'settings')
 d.book.set_current_page(1)
 shot(d,'port')
+for row in range(3):
+    assert_contrast(d.grid.get_child_at(0,row))
+assert_contrast(d.notice)
+assert_contrast(d.prompt.get_child())
+assert_contrast(d.hint)
+d.binary.grab_focus()
+wait()
+assert d.binary.is_focus() and not d.hint.get_visible()
+d.port.grab_focus()
+wait()
+assert d.hint.get_visible()
+d.binary.set_text('/tmp/ugsplatform')
+assert not d.hint.get_visible()
+d.binary.set_text('')
+assert d.hint.get_visible()
 d.destroy()
 edit('dark','fr')
 shot(a,'dark')

@@ -1,3 +1,23 @@
+# UndA 1.1.2 — mode clair
+
+Le fond du panneau Connexion restait sombre sous Yaru-dark avec le mode clair
+d’UndA. Les réglages de couleur couvrent maintenant le conteneur de chaque
+onglet, les menus, les sélections, les champs et le focus clavier.
+[Aperçu de la fenêtre](light.png) · [Connexion](connection.png).
+
+Sur écran virtuel, tests/ui_settings.py compare la couleur du texte déclarée
+par GTK au fond dominant capturé dans la zone du libellé. Le calcul utilise
+la luminance relative sRGB. Sur Yaru-dark, les 14 contrôles du parcours V3
+donnent de 7,55:1 à 12,98:1. Le libellé du port atteint 12,14:1. Les mêmes
+contrôles passent sur Adwaita et Yaru avec V2. La capture principale sombre
+sous Yaru-dark est identique à celle d’avant la correction.
+
+Le [seuil de contraste renforcé du W3C](https://www.w3.org/WAI/WCAG22/Understanding/contrast-enhanced.html)
+sert de référence pour le texte. Ces vérifications ne couvrent pas tous les
+états possibles et ne mesurent ni la luminosité physique de l’écran ni le confort individuel.
+
+    GDK_BACKEND=x11 GTK_THEME=Yaru-dark xvfb-run -a /usr/bin/python3 -B tests/ui_settings.py cheminV3.zip
+
 # UndA 1.1.0 — 15 décembre 2026
 
 - 31 tests locaux hors matériel, dont les refus de privilèges simulés,
