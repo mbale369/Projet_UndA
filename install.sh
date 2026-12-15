@@ -14,6 +14,32 @@ PY
 dest="$HOME/.local/lib/unda/1.1.1"
 bin="$HOME/.local/bin/unda"
 entry="$HOME/.local/share/applications/unda.desktop"
+# GNOME may keep the original versioned Exec in its running application grid.
+# Only redirect unmodified, inactive launchers. Never alter the active target.
+redirect_legacy() {
+  current=$(readlink -f "$bin")
+  for version in 1.0.0 1.1.0; do
+    folder="$HOME/.local/lib/unda/$version"
+    legacy="$folder/UndA"
+    [ ! -L "$folder" ] && [ -f "$legacy" ] && [ ! -L "$legacy" ] || continue
+    [ "$legacy" != "$current" ] && cmp -s "$legacy" "$current" || continue
+    backup="$folder/UndA-original"
+    if [ ! -e "$backup" ] && [ ! -L "$backup" ]; then
+      ln "$legacy" "$backup"
+    fi
+    [ ! -L "$backup" ] && cmp -s "$legacy" "$backup" || continue
+    link="$folder/.unda-link-$$"
+    ln -s "$bin" "$link"
+    mv -Tf "$link" "$legacy"
+  done
+}
+
+if [ "${1:-}" = --repair-launchers ]; then
+  [ "$(readlink "$bin")" = "$dest/UndA" ] && cmp -s "$dest/UndA" ./UndA &&
+    cmp -s "$entry" "$dest/unda.desktop" || { echo "Installation non reconnue"; exit 1; }
+  redirect_legacy
+  exit 0
+fi
 upgrade=no
 if [ "${1:-}" = --upgrade ]; then
   case "$(readlink "$bin")" in
@@ -63,6 +89,7 @@ if [ "$upgrade" = yes ]; then
   cp "$dest/unda.desktop" "$dest/new-entry"
   mv -Tf "$dest/new-link" "$bin"
   mv -Tf "$dest/new-entry" "$entry"
+  redirect_legacy
 else
   ln -s "$dest/UndA" "$bin"
   cp -n "$dest/unda.desktop" "$entry"

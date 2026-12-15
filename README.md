@@ -89,7 +89,11 @@ vérifiées par empreinte. Cette variante ne doit pas être redistribuée implic
     /usr/bin/python3 -B package.py --with-engine
 
 Depuis une version 1.0 ou 1.1.0 standard, utiliser sh install.sh --upgrade avec le même
-type de paquet. La version 1.0 reste accessible via ~/.local/lib/unda/1.0.0/UndA.
+type de paquet. Si le bureau garde en mémoire une ancienne commande, lancer
+`sh install.sh --repair-launchers` depuis les sources correspondant à la 1.1.1.
+Les anciens lanceurs standard des versions 1.0.0 et 1.1.0 suivent désormais
+~/.local/bin/unda. Pour ouvrir volontairement une de ces versions, utiliser
+le fichier UndA-original de son dossier. Les lanceurs personnalisés restent intacts.
 
 Pour le test UGS réel sur poste déconnecté de la machine, avec Xvfb,
 xwininfo, cc, en-têtes X11 et le chemin UNDA_UGS défini :
