@@ -11,14 +11,21 @@ gi.require_version('Gtk','3.0')
 from gi.repository import Gtk,GdkPixbuf
 if not any(f.get_name()=='svg' for f in GdkPixbuf.Pixbuf.get_formats()): raise SystemExit('Lecteur SVG manquant')
 PY
-dest="$HOME/.local/lib/unda/1.1.0"
+dest="$HOME/.local/lib/unda/1.1.1"
 bin="$HOME/.local/bin/unda"
 entry="$HOME/.local/share/applications/unda.desktop"
 upgrade=no
-old="$HOME/.local/lib/unda/1.0.0"
 if [ "${1:-}" = --upgrade ]; then
+  case "$(readlink "$bin")" in
+    "$HOME/.local/lib/unda/1.0.0/UndA"|"$HOME/.local/lib/unda/1.1.0/UndA")
+      old=$(dirname "$(readlink "$bin")");;
+    *) echo "Lanceur non reconnu"; exit 1;;
+  esac
+  if [ -f "$HOME/.local/share/unda/unda.lock" ]; then
+    flock -n "$HOME/.local/share/unda/unda.lock" true || { echo "Close UndA before updating"; exit 1; }
+  fi
   [ "$(readlink "$bin")" = "$old/UndA" ] && [ -f "$entry" ] && [ ! -L "$entry" ] &&
-    cmp -s "$entry" "$old/unda.desktop" || { echo "Installation 1.0 personnalisée ou introuvable"; exit 1; }
+    cmp -s "$entry" "$old/unda.desktop" || { echo "Installation personnalisée ou introuvable"; exit 1; }
   if [ -d "$old/engine" ] && [ ! -d engine ]; then
     echo "Version FIKA déjà installée. Utiliser le paquet avec extension pour conserver la correction."
     exit 1
@@ -42,7 +49,8 @@ Type=Application
 Name=UndA
 Comment=Prepare UGS and save probe measurements
 Comment[fr]=Préparer le palpage et conserver les relevés UGS
-Exec="$dest/UndA" %f
+Exec="$bin" %f
+StartupWMClass=unda
 Icon=$dest/unda/icon.svg
 Terminal=false
 Categories=Utility;Engineering;

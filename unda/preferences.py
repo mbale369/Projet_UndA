@@ -49,7 +49,11 @@ def persist(data):
 def language():
     if current['language']!='system':
         return current['language']
-    for name in ('LANGUAGE','LC_ALL','LC_MESSAGES','LANG'):
+    return system_language()
+
+
+def system_language():
+    for name in ('LC_ALL','LC_MESSAGES','LANGUAGE','LANG'):
         for item in os.getenv(name,'').lower().split(':'):
             if item[:2] in ('en','fr'):
                 return item[:2]

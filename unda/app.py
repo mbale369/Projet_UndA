@@ -53,7 +53,7 @@ def reveal(folder):
 
 class App(Gtk.Window):
     def __init__(self):
-        super().__init__(title=tr('UndA • Atelier de palpage'))
+        super().__init__(title='UndA')
         self.set_default_size(700,670)
         self.set_position(Gtk.WindowPosition.CENTER)
         self.set_icon_from_file(str(core.ROOT/'unda/icon.svg'))
@@ -160,7 +160,6 @@ class App(Gtk.Window):
             self.status.set_text(tr('Réglages enregistrés'))
 
     def translate(self):
-        self.set_title(tr('UndA • Atelier de palpage'))
         self.gear.set_label(tr('Réglages'))
         self.warning.set_text(tr('Palpage et usinage manuels dans UGS. Avant un fichier déjà corrigé, effacer la carte de hauteur et désactiver Apply.'))
         if self.pin:

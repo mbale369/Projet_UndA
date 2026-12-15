@@ -23,7 +23,7 @@ EN={
 'Autoriser ce compte à utiliser {} pour ce branchement ? Linux demandera une authentification.':'Allow this account to use {} until disconnected? Linux will request authentication.',
 'Ouvrir hors connexion, sans palpage ?':'Open offline without probing?',
 'UndA ne connecte pas la machine. Vérifier le port dans UGS.':'UndA does not connect the machine. Check the port in UGS.',
-'UndA • Atelier de palpage':'UndA • Probing workspace','UndA est déjà ouvert.':'UndA is already running.',
+'UndA est déjà ouvert.':'UndA is already running.',
 '01   /   IMPORT LOCAL':'01   /   LOCAL IMPORT','Préparer UGS':'Prepare UGS',
 'Déposer un ZIP ici ou cliquer pour ouvrir':'Drop a ZIP here or click to open',
 'Kits FIKA V2 et V3 R4 ou format UndA v1. Les données restent sur ce poste.':'FIKA V2 and V3 R4 kits or UndA v1 format. Data stays on this computer.',

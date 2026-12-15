@@ -2,7 +2,7 @@
 import threading
 from pathlib import Path
 from gi.repository import Gtk,GLib
-from . import preferences as prefs, ports
+from . import __version__, preferences as prefs, ports
 from .i18n import tr
 
 STATES={'absent':'Aucun adaptateur USB série détecté','multiple':'Plusieurs ports · choisir dans Réglages',
@@ -41,9 +41,11 @@ class Preferences(Gtk.Dialog):
         self.get_content_area().add(self.book)
         self.page('Interface')
         self.theme=self.combo('Apparence',[('system','Système'),('light','Clair'),('dark','Sombre')])
-        self.lang=self.combo('Langue',[('system','Système'),('fr','Français'),('en','English')])
+        detected='English' if prefs.system_language()=='en' else 'Français'
+        self.lang=self.combo('Langue',[('system',tr('Système')+' · '+detected),('fr','Français'),('en','English')])
         self.limit=Gtk.SpinButton.new_with_range(5,100,1)
         self.field('Sessions affichées',self.limit)
+        self.field('Version',Gtk.Label(label=__version__,xalign=0,selectable=True))
         self.page('Connexion')
         self.binary=Gtk.Entry()
         self.binary.set_placeholder_text(tr('Automatique'))

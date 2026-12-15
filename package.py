@@ -7,7 +7,8 @@ base=Path(__file__).resolve().parent
 dist=base/'dist'
 dist.mkdir(exist_ok=True)
 private='--with-engine' in sys.argv
-name='UndA-1.1.0-Lubuntu'+('-FIKA' if private else '')
+from unda import __version__
+name=f'UndA-{__version__}-Lubuntu'+('-FIKA' if private else '')
 archive=dist/(name+'.tar.gz')
 with tempfile.TemporaryDirectory() as td:
     root=Path(td)/name

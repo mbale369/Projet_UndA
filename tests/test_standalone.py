@@ -15,6 +15,14 @@ class SettingsTests(unittest.TestCase):
             os.environ['LANG']='es_ES'
             self.assertEqual(prefs.language(),'en')
 
+    def test_english_desktop(self):
+        with patch.dict(prefs.current,language='system'),patch.dict(os.environ,{'LANG':'en_US.UTF-8'},clear=True):
+            self.assertEqual(tr('Réglages'),'Settings')
+            os.environ.update(LC_MESSAGES='en_US.UTF-8', LANGUAGE='fr')
+            self.assertEqual(tr('Réglages'),'Settings')
+            os.environ['LC_ALL']='fr_FR.UTF-8'
+            self.assertEqual(tr('Réglages'),'Réglages')
+
     def test_overrides(self):
         with patch.dict(prefs.current,language='fr'),patch.dict(os.environ,LANGUAGE='en'):
             self.assertEqual(tr('Réglages'),'Réglages')

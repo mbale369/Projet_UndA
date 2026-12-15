@@ -1,4 +1,4 @@
-# UndA 1.1.0
+# UndA 1.1.1
 
 Assistant graphique hors ligne pour Universal Gcode Sender (UGS) sous Linux.
 Les mesures restent locales. Aucun accès au port série, aucun ordre machine.
@@ -13,6 +13,11 @@ UndA fonctionne sans FIKA. Le mode autonome importe les kits signés
 et génère les retours. Les kits FIKA R4 reconnus restent utilisables pour la
 capture. La correction adaptative FIKA requiert une extension locale facultative.
 Ni les mesures, ni les kits, ni cette extension ne sont publiés.
+
+Le titre de la fenêtre reste **UndA** dans les deux langues. Dans **Settings → Interface**
+ou **Réglages → Interface**, la ligne Version identifie la copie ouverte. Le choix
+Système indique la langue détectée. Le raccourci du bureau et la commande
+`unda` utilisent le même lanceur. Fermer les anciennes fenêtres avant la mise à jour.
 
 ## Démarrage depuis les sources
 
@@ -41,9 +46,9 @@ les composants externes absents du dépôt, notamment le moteur FIKA et UGS.
 Transférer le tar.gz et son .sha256, puis depuis leur dossier sur Lubuntu
 avec un compte ordinaire, sans sudo :
 
-    sha256sum -c UndA-1.1.0-Lubuntu.tar.gz.sha256
-    tar -xzf UndA-1.1.0-Lubuntu.tar.gz
-    cd UndA-1.1.0-Lubuntu
+    sha256sum -c UndA-1.1.1-Lubuntu.tar.gz.sha256
+    tar -xzf UndA-1.1.1-Lubuntu.tar.gz
+    cd UndA-1.1.1-Lubuntu
     sh install.sh
     ~/.local/bin/unda --doctor
 
@@ -59,7 +64,7 @@ testée. Chemins recherchés dans ~/Applications/UGS/ugsplatform-linux-x64,
 Si nécessaire, définir UNDA_UGS avec le chemin absolu de bin/ugsplatform.
 Ouvrir et refermer UGS une fois sans machine pour créer les préférences.
 
-L'installation crée ~/.local/lib/unda/1.1.0, ~/.local/bin/unda et
+L'installation crée ~/.local/lib/unda/1.1.1, ~/.local/bin/unda et
 ~/.local/share/applications/unda.desktop sans remplacer d’existants.
 Les données sont séparées dans ~/.local/share/unda. Revenir au menu FIKA
 seulement après arrêt sûr, fermeture des applications et contrôle du profil.
@@ -83,7 +88,7 @@ vérifiées par empreinte. Cette variante ne doit pas être redistribuée implic
     /usr/bin/python3 -B prepare.py ../Projet_FIKA
     /usr/bin/python3 -B package.py --with-engine
 
-Depuis une version 1.0 standard, utiliser sh install.sh --upgrade avec le même
+Depuis une version 1.0 ou 1.1.0 standard, utiliser sh install.sh --upgrade avec le même
 type de paquet. La version 1.0 reste accessible via ~/.local/lib/unda/1.0.0/UndA.
 
 Pour le test UGS réel sur poste déconnecté de la machine, avec Xvfb,
