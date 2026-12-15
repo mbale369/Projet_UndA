@@ -1,0 +1,9 @@
+__pycache__/
+dist/
+lab/
+engine/
+*.zip
+*.log
+*.xyz
+*.ngc
+*.gcode
