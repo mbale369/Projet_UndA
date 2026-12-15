@@ -4,6 +4,25 @@ Assistant graphique hors ligne pour Universal Gcode Sender (UGS) sous Linux.
 Les mesures restent locales. Aucun accès au port série, aucun ordre machine.
 Lire [le guide](docs/guide.html) et [le bilan](docs/ESSAIS.md).
 
+![Interface UndA avec la grille de palpage](docs/interface.png)
+
+## Périmètre du dépôt public
+
+Ce dépôt contient l’interface, les contrôles d’import, la gestion des sessions
+et les tests d’UndA. Le moteur de calcul FIKA est une dépendance externe
+requise dès le démarrage. Un clone seul ne permet donc pas de lancer UndA
+ni sa suite de tests. La section Développement explique comment assembler
+le moteur si vous disposez des sources FIKA autorisées.
+
+Les kits de circuits, les mesures, les journaux et le paquet Lubuntu
+contenant le moteur ne sont pas publiés dans ce dépôt.
+
+## Licence
+
+Le code original d’UndA est publié sous la [GNU General Public License,
+version 3 uniquement](LICENSE) (GPL-3.0-only). Cette licence ne couvre pas
+les composants externes absents du dépôt, notamment le moteur FIKA et UGS.
+
 ## Installation du paquet Lubuntu
 
 Transférer le tar.gz et son .sha256, puis depuis leur dossier sur Lubuntu
