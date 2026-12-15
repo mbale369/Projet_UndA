@@ -11,21 +11,37 @@ gi.require_version('Gtk','3.0')
 from gi.repository import Gtk,GdkPixbuf
 if not any(f.get_name()=='svg' for f in GdkPixbuf.Pixbuf.get_formats()): raise SystemExit('Lecteur SVG manquant')
 PY
-dest="$HOME/.local/lib/unda/1.0.0"
+dest="$HOME/.local/lib/unda/1.1.0"
 bin="$HOME/.local/bin/unda"
 entry="$HOME/.local/share/applications/unda.desktop"
-for f in "$dest" "$bin" "$entry"; do
-  if test -e "$f" || test -L "$f"; then echo "Déjà présent, aucun remplacement : $f"; exit 1; fi
-done
+upgrade=no
+old="$HOME/.local/lib/unda/1.0.0"
+if [ "${1:-}" = --upgrade ]; then
+  [ "$(readlink "$bin")" = "$old/UndA" ] && [ -f "$entry" ] && [ ! -L "$entry" ] &&
+    cmp -s "$entry" "$old/unda.desktop" || { echo "Installation 1.0 personnalisée ou introuvable"; exit 1; }
+  if [ -d "$old/engine" ] && [ ! -d engine ]; then
+    echo "Version FIKA déjà installée. Utiliser le paquet avec extension pour conserver la correction."
+    exit 1
+  fi
+  upgrade=yes
+else
+  for f in "$entry" "$bin"; do
+    if test -e "$f" || test -L "$f"; then echo "Déjà présent : $f"; exit 1; fi
+  done
+fi
+if test -e "$dest" || test -L "$dest"; then echo "Version déjà présente"; exit 1; fi
 mkdir -p "$(dirname "$dest")" "$(dirname "$bin")" "$(dirname "$entry")"
 stage=$(mktemp -d "$(dirname "$dest")/.installation.XXXXXX")
-cp -R unda engine docs main.py UndA README.md "$stage/"
+cp -R unda docs main.py UndA README.md LICENSE "$stage/"
+if test -d engine; then cp -R engine "$stage/"; fi
+/usr/bin/python3 -IB "$stage/main.py" --doctor
 chmod +x "$stage/UndA"
 cat >"$stage/unda.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=UndA
-Comment=Préparer le palpage et conserver les relevés UGS
+Comment=Prepare UGS and save probe measurements
+Comment[fr]=Préparer le palpage et conserver les relevés UGS
 Exec="$dest/UndA" %f
 Icon=$dest/unda/icon.svg
 Terminal=false
@@ -34,7 +50,14 @@ StartupNotify=false
 EOF
 if command -v desktop-file-validate >/dev/null; then desktop-file-validate "$stage/unda.desktop"; fi
 mv -T "$stage" "$dest"
-ln -s "$dest/UndA" "$bin"
-cp -n "$dest/unda.desktop" "$entry"
+if [ "$upgrade" = yes ]; then
+  ln -s "$dest/UndA" "$dest/new-link"
+  cp "$dest/unda.desktop" "$dest/new-entry"
+  mv -Tf "$dest/new-link" "$bin"
+  mv -Tf "$dest/new-entry" "$entry"
+else
+  ln -s "$dest/UndA" "$bin"
+  cp -n "$dest/unda.desktop" "$entry"
+fi
 echo "UndA est installé dans $dest. Lancer depuis le menu ou ~/.local/bin/unda"
 "$bin" --doctor || echo "Diagnostic incomplet. Vérifier le guide avant de préparer UGS."

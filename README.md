@@ -1,4 +1,4 @@
-# UndA 1.0.0
+# UndA 1.1.0
 
 Assistant graphique hors ligne pour Universal Gcode Sender (UGS) sous Linux.
 Les mesures restent locales. Aucun accès au port série, aucun ordre machine.
@@ -8,14 +8,27 @@ Lire [le guide](docs/guide.html) et [le bilan](docs/ESSAIS.md).
 
 ## Périmètre du dépôt public
 
-Ce dépôt contient l’interface, les contrôles d’import, la gestion des sessions
-et les tests d’UndA. Le moteur de calcul FIKA est une dépendance externe
-requise dès le démarrage. Un clone seul ne permet donc pas de lancer UndA
-ni sa suite de tests. La section Développement explique comment assembler
-le moteur si vous disposez des sources FIKA autorisées.
+UndA fonctionne sans FIKA. Le mode autonome importe les kits signés
+[unda.v1](docs/FORMAT.md), prépare UGS, lit le journal, contrôle les relevés
+et génère les retours. Les kits FIKA R4 reconnus restent utilisables pour la
+capture. La correction adaptative FIKA requiert une extension locale facultative.
+Ni les mesures, ni les kits, ni cette extension ne sont publiés.
 
-Les kits de circuits, les mesures, les journaux et le paquet Lubuntu
-contenant le moteur ne sont pas publiés dans ce dépôt.
+## Démarrage depuis les sources
+
+    ./UndA --doctor
+    ./UndA
+
+Réglages propose les thèmes système, clair et sombre, le français et l’anglais
+avec détection automatique, la longueur de l’historique, le délai de chargement,
+le chemin du lanceur UGS et le diagnostic de port. Préférences utilisateur
+dans ~/.config/unda/settings.json (ou XDG_CONFIG_HOME). Le diagnostic porte sur
+ttyUSB et ttyACM. Il ne pilote pas la machine et ne change pas le port choisi
+dans UGS. La correction assistée requiert pkexec, un agent d’authentification
+graphique et setfacl. Elle vise le compte courant et ce branchement uniquement.
+Le contrôle d’occupation par fuser est indicatif, limité aux processus visibles.
+Références : [pkexec](https://polkit.pages.freedesktop.org/polkit/pkexec.1.html)
+et [setfacl](https://manpages.ubuntu.com/manpages/noble/man1/setfacl.1.html).
 
 ## Licence
 
@@ -28,9 +41,9 @@ les composants externes absents du dépôt, notamment le moteur FIKA et UGS.
 Transférer le tar.gz et son .sha256, puis depuis leur dossier sur Lubuntu
 avec un compte ordinaire, sans sudo :
 
-    sha256sum -c UndA-1.0.0-Lubuntu.tar.gz.sha256
-    tar -xzf UndA-1.0.0-Lubuntu.tar.gz
-    cd UndA-1.0.0-Lubuntu
+    sha256sum -c UndA-1.1.0-Lubuntu.tar.gz.sha256
+    tar -xzf UndA-1.1.0-Lubuntu.tar.gz
+    cd UndA-1.1.0-Lubuntu
     sh install.sh
     ~/.local/bin/unda --doctor
 
@@ -46,7 +59,7 @@ testée. Chemins recherchés dans ~/Applications/UGS/ugsplatform-linux-x64,
 Si nécessaire, définir UNDA_UGS avec le chemin absolu de bin/ugsplatform.
 Ouvrir et refermer UGS une fois sans machine pour créer les préférences.
 
-L'installation crée ~/.local/lib/unda/1.0.0, ~/.local/bin/unda et
+L'installation crée ~/.local/lib/unda/1.1.0, ~/.local/bin/unda et
 ~/.local/share/applications/unda.desktop sans remplacer d’existants.
 Les données sont séparées dans ~/.local/share/unda. Revenir au menu FIKA
 seulement après arrêt sûr, fermeture des applications et contrôle du profil.
@@ -54,16 +67,24 @@ Ne pas réutiliser les mesures d’une autre session.
 
 ## Développement
 
-Dans un clone local, assembler le moteur depuis les scripts du projet FIKA
-autorisé. Ils sont comparés aux empreintes dans unda/engine.json puis copiés
-sans modification hors Git. Le paquet final fonctionne sans le dépôt source.
+Le paquet par défaut exclut le moteur facultatif, même si engine/ est présent.
+Les tests unitaires ne nécessitent ni UGS ni carte. Les tests graphiques utilisent
+un écran virtuel. Les deux chemins ZIP sont requis uniquement pour le rejeu R4.
 
-    /usr/bin/python3 -B prepare.py ../Projet_FIKA
     ./UndA --doctor
     /usr/bin/python3 -B -m unittest discover -s tests
     /usr/bin/python3 -B tests/replay.py cheminV2.zip cheminV3.zip
     xvfb-run -a /usr/bin/python3 -B tests/ui.py cheminV2.zip cheminV3.zip
     /usr/bin/python3 -B package.py
+
+Pour conserver la correction privée, assembler localement les sources autorisées
+vérifiées par empreinte. Cette variante ne doit pas être redistribuée implicitement.
+
+    /usr/bin/python3 -B prepare.py ../Projet_FIKA
+    /usr/bin/python3 -B package.py --with-engine
+
+Depuis une version 1.0 standard, utiliser sh install.sh --upgrade avec le même
+type de paquet. La version 1.0 reste accessible via ~/.local/lib/unda/1.0.0/UndA.
 
 Pour le test UGS réel sur poste déconnecté de la machine, avec Xvfb,
 xwininfo, cc, en-têtes X11 et le chemin UNDA_UGS défini :

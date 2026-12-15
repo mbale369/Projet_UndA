@@ -2,8 +2,8 @@
 import copy, os, shutil, subprocess, time, math, json, zipfile
 from pathlib import Path
 from .core import DATA, PINS, digest, read, save, atomic, require, shape, profiles, identity, M
-import portable_autolevel_start as start
-import ugs_autolevel_autosave as scans
+from . import ugs as start, ugs as scans
+from .preferences import current
 
 HOME=Path.home()
 CONFIG=HOME/'.ugs/UniversalGcodeSender.json'
@@ -18,8 +18,11 @@ def launcher():
     candidates.extend((HOME/'.local/share/pack-electronique').glob('ugs-platform-*/ugsplatform-linux-x64'))
     if shutil.which('ugsplatform'):
         candidates.append(Path(shutil.which('ugsplatform')).resolve().parents[1])
-    if os.getenv('UNDA_UGS'):
-        candidates=[Path(os.environ['UNDA_UGS']).resolve().parents[1]]
+    override=os.getenv('UNDA_UGS') or current['ugs']
+    if override:
+        chosen=Path(override).resolve()
+        require(chosen.name=='ugsplatform' and chosen.is_file(),'Lanceur UGS introuvable')
+        candidates=[chosen.parent.parent]
     for root in candidates:
         if all(any(digest(f)==h for f in root.glob(n)) for n,h in HASHES.items()):
             binary=root/'bin/ugsplatform'
@@ -68,12 +71,13 @@ def process(folder,raw,s,points):
     out.mkdir(exist_ok=False)
     atomic(out/'releve.xyz',''.join(f'{p.x} {p.y} {p.z}\n' for p in points).encode())
     grid_check(points,s)
-    if read(folder/'session.json')['pin'] not in PINS:
+    if identity is None or read(folder/'session.json')['pin'] not in PINS:
         return 'Capture validée · aucune correction générique'
     identity.PCB_ROOT=folder/'FIKA_CNC_PORTABLE/fika_pcb_production'
     identity.verify_final_source(raw)
     identity.verify_final_grid(raw.parent.parent.name,[(p.x,p.y) for p in points],root=raw.parents[2])
-    _,_,report=scans.save_scan(points,out,'UndA',len(points),LOG,active_gcode=raw)
+    from ugs_autolevel_autosave import save_scan
+    _,_,report=save_scan(points,out,'UndA',len(points),LOG,active_gcode=raw)
     result=report.get('experimental_relief',{})
     require(result.get('depth_audit',{}).get('verification',{}).get('status')=='PASS',
             'Cuivre refusé · '+result.get('reason','audit absent'))
@@ -88,7 +92,7 @@ def process(folder,raw,s,points):
 def follow(proc,folder,raw,s,notify,stop,stream):
     points=[]
     loaded=False
-    deadline=time.monotonic()+65
+    deadline=time.monotonic()+current['timeout']
     expected=math.prod(shape(s))
     missing=None
     from contextlib import ExitStack
@@ -110,13 +114,15 @@ def follow(proc,folder,raw,s,notify,stop,stream):
                         stream.close()
                         stream=files.enter_context(LOG.open('rb'))
                         loaded=False
-                        deadline=time.monotonic()+65
+                        deadline=time.monotonic()+current['timeout']
                 else:
                     missing=missing or time.monotonic()
                     require(time.monotonic()-missing<4,'Journal UGS perdu')
                 time.sleep(.15)
                 continue
             line=line.decode('utf8','replace')
+            if 'Do not have required permissions to open the device' in line:
+                notify('Accès série refusé. Vérifier le port dans les réglages.')
             match=scans.GCODE_RE.search(line)
             if match:
                 name=Path(match[1].strip())

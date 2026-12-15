@@ -1,3 +1,17 @@
+# UndA 1.1.0 — 15 décembre 2026
+
+- 31 tests locaux hors matériel, dont les refus de privilèges simulés,
+  les ports absents, occupés ou multiples, les réglages invalides et la persistance.
+- Essai GTK sur écran virtuel en clair, sombre et système, français et anglais,
+  changement de langue en conservant la sélection de la face B.
+- Deux relectures des huit faces sur journaux synthétiques, en capture autonome
+  et avec l’extension locale. Huit contrôles cuivre et quatre contours avec extension.
+- Diagnostic sur le poste réel, adaptateur ttyUSB0 détecté, accès refusé au compte.
+  Le changement de droits a été testé avec un substitut. L’authentification réelle
+  reste à confirmer depuis le bureau. La détection ne garantit pas la connexion.
+- Pas de lancement de la CNC, de nouveau test UGS connecté ni de qualification
+  physique. Les tests précédents ci-dessous concernent exclusivement la version 1.0.
+
 # UndA 1.0.0 — essais du 15 décembre 2026
 
 ## Résultat et périmètre

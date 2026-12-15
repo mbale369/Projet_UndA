@@ -19,6 +19,15 @@ inconnues en mode actif. Aucun envoi externe ni dépendance installée implicite
 
 - unda/ : import, contrôles, sessions, interface et intégration UGS.
 - tests/ : scénarios isolés, sans matériel. docs/ : guide et plan.
-- prepare.py : assemble engine/ hors Git depuis les sources FIKA de confiance.
+- prepare.py : assemble le module facultatif engine/ hors Git depuis les sources FIKA de confiance.
 - dist/ : paquets locaux hors Git. install.sh : installation par utilisateur.
 - Lancer ./UndA ou ./UndA --doctor. Tests avec /usr/bin/python3 -B -m unittest discover -s tests.
+
+## UndA 1.1
+
+Le mode autonome et les tests unitaires doivent fonctionner sans engine/.
+Les paquets publics excluent ce moteur. Les préférences sont dans unda/preferences.py,
+les traductions dans unda/i18n.py et le diagnostic dans unda/ports.py.
+Aucune ouverture de port. Correction limitée au périphérique identifié après
+confirmation et authentification Linux, sans élargir les droits du groupe.
+Ne pas relancer le test UGS réel si un adaptateur est branché.

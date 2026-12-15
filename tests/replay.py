@@ -28,7 +28,7 @@ def replay(source):
             with log.open('rb') as stream:
                 status=bridge.follow(Mock(),folder,raw,s,lambda _:None,threading.Event(),stream)
             print(board,face,status,flush=True)
-            assert 'Audit' in status
+            assert ('Capture' if core.identity is None else 'Audit') in status
 if __name__=='__main__':
     assert len(sys.argv)>1
     for p in sys.argv[1:]:replay(Path(p))

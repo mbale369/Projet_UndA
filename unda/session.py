@@ -1,7 +1,7 @@
 """Journal de session et export local vérifié, sans préférences utilisateur."""
 from pathlib import Path
 import os, zipfile, json, hashlib, tempfile, uuid, shutil
-from . import core, bridge
+from . import core, bridge, preferences
 
 def archive(folder):
     out=core.DATA/'retours'
@@ -58,7 +58,7 @@ def recent():
     import heapq
     base=core.DATA/'sessions'
     if base.exists():
-        for p in heapq.nlargest(25,base.glob('*/session.json')):
+        for p in heapq.nlargest(preferences.current['history'],base.glob('*/session.json')):
             try:
                 info=core.read(p)
                 state=p.parent/'etat.json'

@@ -1,19 +1,20 @@
 """Paquet utilisateur sans données de session, kit ni archive FIKA."""
 from pathlib import Path
-import tempfile, shutil, hashlib, tarfile
+import sys, tempfile, shutil, hashlib, tarfile
 def sha(p):
     return hashlib.sha256(p.read_bytes()).hexdigest()
 base=Path(__file__).resolve().parent
 dist=base/'dist'
 dist.mkdir(exist_ok=True)
-name='UndA-1.0.0-Lubuntu'
+private='--with-engine' in sys.argv
+name='UndA-1.1.0-Lubuntu'+('-FIKA' if private else '')
 archive=dist/(name+'.tar.gz')
 with tempfile.TemporaryDirectory() as td:
     root=Path(td)/name
     root.mkdir()
-    for n in ['README.md','main.py','UndA','install.sh']:
+    for n in ['LICENSE','README.md','main.py','UndA','install.sh']:
         shutil.copy2(base/n,root/n)
-    for n in ['unda','docs','engine']:
+    for n in ['unda','docs']+(['engine'] if private else []):
         shutil.copytree(base/n,root/n,ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
     files=sorted(p for p in root.rglob('*') if p.is_file())
     (root/'SHA256SUMS').write_text(''.join(f'{sha(p)}  {p.relative_to(root)}\n' for p in files))

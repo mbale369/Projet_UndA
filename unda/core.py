@@ -40,11 +40,16 @@ def atomic(path, data):
 def save(path, obj):
     atomic(path, json.dumps(obj, ensure_ascii=False, indent=2).encode())
 
-for name, pin in read(ROOT/'unda/engine.json').items():
-    require(digest(ROOT/'engine'/name)==pin, 'Moteur local à reconstruire')
-sys.path.insert(0, str(ROOT/'engine'))
-import cnc_workflow_identity as identity
-import apply_ugs_autolevel_profile as profiles
+from . import ugs as profiles
+
+# Optional, local-only correction adapter. Never import from an opened kit.
+identity = None
+if (ROOT/'engine').exists():
+    pins = read(ROOT/'unda/engine.json')
+    for name, pin in pins.items():
+        require(digest(ROOT/'engine'/name)==pin, 'Moteur local à reconstruire')
+    sys.path.insert(0, str(ROOT/'engine'))
+    import cnc_workflow_identity as identity
 
 def safe(name):
     require(isinstance(name,str) and len(name)<512 and '\\' not in name and ':' not in name
@@ -95,7 +100,8 @@ def describe(folder, pin):
         for n,h in m['files'].items():
             if not n.endswith(('.py','.sh')):
                 require(digest(base/safe(n))==h,'Fichier modifié : '+n)
-        identity.PCB_ROOT = base
+        if identity is not None:
+            identity.PCB_ROOT = base
         boards = {}
         for key in read(root/'WORKFLOW_CONTEXT.json')['boards']:
             p = root/'PROFILS_AUTOLEVEL'/(key+'.json')
@@ -105,6 +111,16 @@ def describe(folder, pin):
             boards[key] = {}
             for face in 'ab':
                 raw = (p.parent/profile['gcode_files']['face_'+face]).resolve()
+                require(raw.is_relative_to(root.resolve()), 'Parcours invalide')
+                if identity is None:
+                    entry = read(root/'WORKFLOW_CONTEXT.json')['boards'][key]
+                    require(entry['expected_points']==profile['expected_points']==nx*ny
+                            and raw.parent.parent.name==key
+                            and raw.parent.name.startswith('02_' if face=='a' else '04_')
+                            and entry['raw_sha256'][str(raw.relative_to(root.resolve()))]==digest(raw)
+                            and entry['grid_step_mm']==settings['stepResolution'],'Profil incompatible')
+                    boards[key][face]=(raw,settings)
+                    continue
                 entry = identity.verify_final_source(raw)
                 require(raw.parent.parent.name==key and raw.parent.name.startswith('02_' if face=='a' else '04_')
                         and entry['expected_points']==profile['expected_points']==nx*ny
