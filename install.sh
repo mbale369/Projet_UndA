@@ -11,14 +11,14 @@ gi.require_version('Gtk','3.0')
 from gi.repository import Gtk,GdkPixbuf
 if not any(f.get_name()=='svg' for f in GdkPixbuf.Pixbuf.get_formats()): raise SystemExit('Lecteur SVG manquant')
 PY
-dest="$HOME/.local/lib/unda/1.2.0"
+dest="$HOME/.local/lib/unda/1.2.1"
 bin="$HOME/.local/bin/unda"
 entry="$HOME/.local/share/applications/unda.desktop"
 # GNOME may keep the original versioned Exec in its running application grid.
 # Only redirect unmodified, inactive launchers. Never alter the active target.
 redirect_legacy() {
   current=$(readlink -f "$bin")
-  for version in 1.0.0 1.1.0 1.1.1 1.1.2; do
+  for version in 1.0.0 1.1.0 1.1.1 1.1.2 1.2.0; do
     folder="$HOME/.local/lib/unda/$version"
     legacy="$folder/UndA"
     [ ! -L "$folder" ] && [ -f "$legacy" ] && [ ! -L "$legacy" ] || continue
@@ -43,7 +43,7 @@ fi
 upgrade=no
 if [ "${1:-}" = --upgrade ]; then
   case "$(readlink "$bin")" in
-    "$HOME/.local/lib/unda/1.0.0/UndA"|"$HOME/.local/lib/unda/1.1.0/UndA"|"$HOME/.local/lib/unda/1.1.1/UndA"|"$HOME/.local/lib/unda/1.1.2/UndA")
+    "$HOME/.local/lib/unda/1.0.0/UndA"|"$HOME/.local/lib/unda/1.1.0/UndA"|"$HOME/.local/lib/unda/1.1.1/UndA"|"$HOME/.local/lib/unda/1.1.2/UndA"|"$HOME/.local/lib/unda/1.2.0/UndA")
       old=$(dirname "$(readlink "$bin")");;
     *) echo "Lanceur non reconnu"; exit 1;;
   esac

@@ -86,6 +86,7 @@ class App(Gtk.Window):
         head.add(button(tr('Guide'),lambda:Gio.AppInfo.launch_default_for_uri((core.ROOT/'docs'/('guide.html' if prefs.language()=='fr' else 'guide-en.html')).as_uri(),None)))
         outer.add(head)
         self.supply=None
+        self.power_guard=power.LowBattery()
         self.alert_key=None
         self.battery=label()
         outer.add(self.battery)
@@ -157,13 +158,16 @@ class App(Gtk.Window):
 
     def poll_power(self):
         self.supply=p=power.inspect()
+        self.low_power=self.power_guard.update(p)
         state={'Charging':'En charge','Discharging':'Décharge','Full':'Chargée',
                'Not charging':'Charge inactive'}.get(p.state,'État inconnu')
         text=tr('Batterie indisponible') if p.percent is None else f'{p.percent} % · '+tr(state)
         if p.ac is not None:
             text+=' · '+tr('Secteur' if p.ac else 'Hors secteur')
-        self.battery.set_name('warning' if p.low else 'fine')
-        if p.low:
+        else:
+            text+=' · '+tr('Secteur indéterminé')
+        self.battery.set_name('warning' if self.low_power else 'fine')
+        if self.low_power:
             warning=tr('Batterie faible · Aucun arrêt machine. Vérifier UGS immédiatement.')
             text+='   '+warning
             key=(self.pin,self.board.get_active_id(),self.face.get_active_id())
@@ -184,7 +188,7 @@ class App(Gtk.Window):
                         pass
             if all(key):
                 text+=' '+tr('Repère enregistré' if self.saved else 'Échec de sauvegarde')
-        elif p.percent is not None:
+        else:
             self.set_urgency_hint(False)
             self.alert_key=None
         self.battery.set_text(text)
@@ -420,7 +424,7 @@ class App(Gtk.Window):
         if self.pin not in core.PINS or core.identity is None:msg+=' '+tr('Capture seule, sans correction.')
         if not self.ask(board+' · '+face.upper()+'\n'+msg+'\n'+tr('Face vierge, sonde sur outil. UGS fermé. Un relevé neuf sera nécessaire.')):return
         self.poll_power()
-        if self.supply.low:
+        if self.low_power:
             self.status.set_text(tr('Préparation bloquée · batterie faible'))
             return
         self.results.hide()

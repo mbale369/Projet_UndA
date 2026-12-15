@@ -120,7 +120,7 @@ EN.update({
     'Étapes':'Workflow','Étapes invalides':'Invalid steps','En charge':'Charging',
     'Décharge':'Discharging','Chargée':'Full','Charge inactive':'Not charging',
     'État inconnu':'Unknown state','Batterie indisponible':'Battery unavailable',
-    'Secteur':'AC connected','Hors secteur':'AC disconnected',
+    'Secteur':'AC connected','Hors secteur':'AC disconnected','Secteur indéterminé':'AC status unknown',
     'Batterie faible · Aucun arrêt machine. Vérifier UGS immédiatement.':
         'Low battery · Machine NOT stopped. Check UGS immediately.',
     'Repère enregistré':'Bookmark saved','Échec de sauvegarde':'Save failed',

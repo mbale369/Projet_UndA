@@ -53,7 +53,13 @@ if a.pin:
     assert a.current_step==stages[4]
     with patch.object(power,'inspect',return_value=power.Supply(59,'Discharging',False)),patch('subprocess.Popen') as alert:
         a.poll_power()
+        assert not a.low_power and not alert.called
+        a.power_guard.since-=6
         a.poll_power()
-        assert alert.call_count==1
+        a.poll_power()
+        assert a.low_power and alert.call_count==1
+        with patch.object(power,'inspect',return_value=power.Supply(42,'Discharging',True)):
+            a.poll_power()
+            assert not a.low_power and a.alert_key is None and alert.call_count==1
         data=core.read(core.DATA/'repères'/a.pin/board/face/'battery.json')
         assert data['step']==stages[4] and not data['resumable']
