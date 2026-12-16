@@ -1,4 +1,4 @@
-# UndA 1.2.1 sur Lubuntu
+# UndA 1.3.0 sur Lubuntu
 
 Copier le ZIP sur le PC. Les commandes ci-dessous supposent un terminal ouvert dans son dossier. Utiliser le compte habituel. Débrancher la machine pour toute l’installation et les essais. Fermer UndA et Universal Gcode Sender (UGS), le logiciel qui pilote la machine.
 
@@ -24,13 +24,13 @@ sudo apt install python3 python3-gi gir1.2-gtk-3.0 librsvg2-common unzip openssl
 Comparer la première empreinte avec celle du PC de départ, obtenue par un canal fiable. En cas de différence ou d’erreur, arrêter. Le contrôle interne détecte une copie défectueuse, il ne garantit pas l’origine du ZIP.
 
 ```sh
-sha256sum UndA-1.2.1-Lubuntu-FIKA.zip
+sha256sum UndA-1.3.0-Lubuntu-FIKA.zip
 ```
 
 Dans le même terminal, sans réutiliser un ancien dossier, lancer les commandes suivantes. Pour la version publique, retirer `-FIKA` du nom et de la variable. Elle ne contient pas le moteur FIKA.
 
 ```sh
-nom=UndA-1.2.1-Lubuntu-FIKA
+nom=UndA-1.3.0-Lubuntu-FIKA
 dossier=$(mktemp -d "$HOME/UndA-install.XXXXXX") &&
 unzip -q "$nom.zip" -d "$dossier" &&
 cd "$dossier/$nom" &&
@@ -62,7 +62,7 @@ Choisir une seule commande, toujours depuis le dossier extrait. Pour une premiè
 sh install.sh
 ```
 
-Pour mettre à jour une installation standard 1.0.0, 1.1.0, 1.1.1, 1.1.2 ou 1.2.0, exécuter
+Pour mettre à jour une installation standard 1.0.0, 1.1.0, 1.1.1, 1.1.2, 1.2.0 ou 1.2.1, exécuter
 
 ```sh
 sh install.sh --upgrade
@@ -75,11 +75,23 @@ Si le programme refuse une installation personnalisée, conserver les fichiers e
 "$HOME/.local/bin/unda"
 ```
 
-Vérifier la version 1.2.1, le chemin UGS et la présence du profil et du journal. Un port absent est attendu pendant le test hors machine. Les données restent dans `~/.local/share/unda`. Les kits des circuits sont séparés du logiciel.
+Vérifier la version 1.3.0, le chemin UGS et la présence du profil et du journal. Un port absent est attendu pendant le test hors machine. Les données restent dans `~/.local/share/unda`. Les kits des circuits sont séparés du logiciel.
 
 ## 5. Vérifier les fonctions disponibles
 
 - Avec un ZIP FIKA V2 ou V3 R4 reconnu et le moteur présent, vérifier « Correction FIKA » et la grille. L’opérateur lance le palpage dans UGS. UndA contrôle le relevé, applique la correction adaptative et vérifie le cuivre, puis le contour sur B. Tout refus impose de contrôler les résultats. Lire le guide avant utilisation.
 - Le format générique unda.v1 signé permet la capture contrôlée. Il ne produit pas de correction adaptative. « Étapes » conserve un repère manuel par kit, carte et face. Il ne valide aucune opération physique.
 - Garder UndA ouvert. Toutes les cinq secondes, même fenêtre réduite, il consulte la batterie du PC. Après au moins cinq secondes de décharge confirmée hors secteur sous 60 %, il signale le risque, sauvegarde la sélection disponible et bloque une nouvelle préparation. Un secteur détecté ou indéterminé inhibe ces actions. À 60 % exactement, aucune alerte. Vérifier la présence du pourcentage et le changement d’état du chargeur hors machine. Si la batterie est indisponible, aucune détection fiable n’est possible.
-- **Aucun arrêt automatique des axes ou de la broche.** Une alerte ou un repère ne suspend pas UGS. Le repère ne permet aucune reprise exacte. Ne jamais rejouer 00 pour reprendre une coupe. Le PC ne surveille pas l’alimentation de la machine.
+
+## 6. Pause et Play avec UGS
+
+**Fonction expérimentale, testée hors machine. Ce dispositif ne remplace pas un arrêt d’urgence.** Le taux de rotation transmis par GRBL est une consigne, sans preuve physique de l’arrêt ou de la vitesse réelle. Une coupure secteur de la machine peut survenir indépendamment de la batterie du PC.
+
+- Activer le pilotage dans la confirmation proposée lors de la préparation. Annuler cette confirmation conserve le suivi seul. L’extension locale est chargée uniquement dans UGS 2.1.27 lancé par UndA. Une instance ouverte séparément reste indépendante.
+- Garder UndA en marche. Les boutons sont indisponibles sans liaison, sans envoi en cours ou sans confirmation compatible de GRBL 1.1 avec broche horaire pilotée et état périodique. Pas de pause du palpage ou des déplacements manuels. Si le statut est inconnu, contrôler UGS et la machine.
+- **Pause** suspend l’envoi et demande le maintien des axes. Une fois l’immobilisation signalée, UndA demande une seule fois la coupure de broche. La position retenue est celle de fin de décélération. Aucun retour à 00 ou dégagement Z. Ne pas déplacer les axes, changer d’outil ou utiliser en parallèle les commandes de reprise d’UGS.
+- Sous 60 % en décharge et avec l’absence de secteur confirmée pendant au moins cinq secondes, le même mécanisme demande la pause. Le secteur présent ou indéterminé inhibe le déclenchement. Brancher le chargeur ne relance jamais la coupe.
+- **Play** demande une confirmation. Vérifier physiquement le montage, le repère, l’outil et la zone de travail avant toute reprise. La restauration de la broche et le délai de montée en vitesse dépendent du contrôleur et doivent être validés hors matière sur la machine concernée. Ne pas utiliser en production avant validation.
+- Après perte de liaison, redémarrage, défaut ou coupure, aucune reprise depuis le disque. Les fichiers ugs-*.json dans la session conservent les états observés pour diagnostic seulement. La fermeture d’UndA ne provoque pas d’arrêt.
+
+Références du contrôleur [commandes GRBL 1.1](https://github.com/gnea/grbl/wiki/Grbl-v1.1-Commands) et [états GRBL 1.1](https://github.com/gnea/grbl/wiki/Grbl-v1.1-Interface).

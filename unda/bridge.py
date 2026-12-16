@@ -1,4 +1,4 @@
-"""Adaptateur UGS 2.1.27. Le seul canal de retour est le fichier journal."""
+"""Adaptateur UGS 2.1.27. Journal de palpage et liaison de pause facultative."""
 import copy, os, shutil, subprocess, time, math, json, zipfile
 from pathlib import Path
 from .core import DATA, PINS, digest, read, save, atomic, require, shape, profiles, identity, M
@@ -148,7 +148,7 @@ def follow(proc,folder,raw,s,notify,stop,stream):
                 notify('Vérification et calcul en cours…')
                 return process(folder,raw,s,points)
 
-def run(folder,raw,settings,notify,stop):
+def run(folder,raw,settings,notify,stop,controls=False):
     binary,before,config=preflight(settings)
     with start.log_guard(LOG), LOG.open('rb') as stream:
         stream.seek(0,2)
@@ -161,7 +161,11 @@ def run(folder,raw,settings,notify,stop):
         try:
             start.check_closed(LOCK)
             require(not stop.is_set() and digest(CONFIG)==written,'Annulé ou configuration modifiée')
-            proc=subprocess.Popen([str(binary),str(raw)],cwd=binary.parent,stdin=subprocess.DEVNULL,
+            if controls:
+                from .control import link
+                proc=link.start(binary,raw,folder)
+            else:
+                proc=subprocess.Popen([str(binary),str(raw)],cwd=binary.parent,stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
         except BaseException:
             if closed() and digest(CONFIG)==written:

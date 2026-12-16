@@ -38,12 +38,12 @@ def archive(folder):
         core.require(core.digest(dest)==digest,'Retour illisible')
     return dest
 
-def execute(pin,board,face,notify,stop):
+def execute(pin,board,face,notify,stop,controls=False):
     folder,raw,s=core.attempt(pin,board,face)
     state=folder/'etat.json'
     core.save(state,{'phase':'Préparation en cours','ok':False})
     try:
-        status=bridge.run(folder,raw,s,notify,stop)
+        status=bridge.run(folder,raw,s,notify,stop,controls)
         ok=True
     except Exception as exc:
         status=str(exc) or type(exc).__name__

@@ -1,7 +1,7 @@
 """UndA · poste opérateur hors ligne, GTK 3."""
 import os,sys,threading,math,subprocess,shutil
 from pathlib import Path
-from . import core, bridge, session, power, workflow
+from . import core, bridge, session, power, workflow, control
 import gi
 gi.require_version('Gtk','3.0')
 gi.require_version('Gdk','3.0')
@@ -74,8 +74,8 @@ class App(Gtk.Window):
         scroll=Gtk.ScrolledWindow()
         scroll.set_policy(Gtk.PolicyType.NEVER,Gtk.PolicyType.AUTOMATIC)
         self.add(scroll)
-        outer=box(gap=10)
-        outer.set_border_width(16)
+        outer=box(gap=6)
+        outer.set_border_width(12)
         scroll.add(outer)
         head=box(True)
         head.pack_start(label('UndA','brand'),True,True,0)
@@ -90,18 +90,29 @@ class App(Gtk.Window):
         self.alert_key=None
         self.battery=label()
         outer.add(self.battery)
+        transport=box(True,6)
+        self.pause_button=button('Ⅱ  Pause',self.pause_job)
+        self.play_button=button('▶  Play',self.resume_job,'action')
+        self.motion=label()
+        transport.add(self.pause_button)
+        transport.add(self.play_button)
+        transport.pack_start(self.motion,True,True,0)
+        outer.add(transport)
+        self.update_control()
+        self.motion_timer=GLib.timeout_add(200,self.update_control)
+        self.connect('destroy',lambda *_:GLib.source_remove(self.motion_timer))
         self.panel=box(gap=8)
         self.panel.set_name('panel')
         outer.pack_start(self.panel,True,True,0)
         self.kit=label(tr('01   /   IMPORT LOCAL'),'badge')
         self.panel.add(self.kit)
         self.canvas=Gtk.Image()
-        self.canvas.set_size_request(200,114)
+        self.canvas.set_size_request(140,58)
         self.draw()
         self.panel.pack_start(self.canvas,True,True,0)
         self.drop=button(tr('Déposer un ZIP ici ou cliquer pour ouvrir'),self.choose,'drop')
         self.panel.add(self.drop)
-        self.controls=box()
+        self.controls=box(gap=7)
         self.panel.add(self.controls)
         self.controls.set_no_show_all(True)
         self.row=box(True)
@@ -146,6 +157,25 @@ class App(Gtk.Window):
         self.timer=GLib.timeout_add_seconds(5,self.poll_port)
         self.connect('destroy',lambda *_:GLib.source_remove(self.timer))
 
+    def update_control(self):
+        state=control.link.state()
+        self.pause_button.set_sensitive(state=='RUN')
+        self.play_button.set_sensitive(state=='HELD' and not getattr(self.supply,'low',False))
+        self.motion.set_name('warning' if state in ('FAULT','LOST','STALE','SAVE_ERROR') else 'fine')
+        self.motion.set_text(tr(control.LABELS.get(state,'Contrôle indisponible')))
+        return True
+
+    def pause_job(self):
+        control.link.request('PAUSE',control.link.snapshot)
+        self.update_control()
+
+    def resume_job(self):
+        token=control.link.snapshot
+        if self.ask(tr('Relancer la broche et les axes ? Vérifier la zone libre, le même outil et le repère inchangé.')):
+            if not control.link.request('PLAY',token):
+                self.status.set_text(tr('Reprise refusée · vérifier UGS'))
+        self.update_control()
+
     def bookmark(self,reason,step):
         board,face=self.board.get_active_id(),self.face.get_active_id()
         raw,settings=self.selection()
@@ -168,7 +198,7 @@ class App(Gtk.Window):
             text+=' · '+tr('Secteur indéterminé')
         self.battery.set_name('warning' if self.low_power else 'fine')
         if self.low_power:
-            warning=tr('Batterie faible · Aucun arrêt machine. Vérifier UGS immédiatement.')
+            warning=tr('Batterie faible · Vérifier immédiatement les axes et la broche dans UGS.')
             text+='   '+warning
             key=(self.pin,self.board.get_active_id(),self.face.get_active_id())
             if key!=self.alert_key:
@@ -278,13 +308,16 @@ class App(Gtk.Window):
         <rect width="240" height="133" rx="9" fill="url(#glass)" stroke="#c4dfff"/>
         <g fill="#c4dfff">{dots}</g></g></svg>"""
         loader=GdkPixbuf.PixbufLoader.new_with_type('svg')
+        loader.set_size(*((138,58) if self.pin else (270,114)))
         loader.write(svg.encode())
         loader.close()
         self.canvas.set_from_pixbuf(loader.get_pixbuf())
 
     def close_request(self,*_):
         if self.busy:
-            self.status.set_text(tr('Tâche en cours. Terminer le suivi avant de quitter. UndA ne commande pas la machine.'))
+            self.status.set_text(tr('Tâche en cours. Terminer le suivi avant de quitter.'))
+        if not self.busy and control.link.state() in ('RUN','STOPPING','SPINDLE','HELD','RESUMING','WAIT'):
+            return not self.ask(tr('Quitter coupe la surveillance et les commandes UndA. UGS reste actif. Continuer ?'))
         return self.busy
 
     def ask(self,text):
@@ -428,6 +461,11 @@ class App(Gtk.Window):
             self.status.set_text(tr('Préparation bloquée · batterie faible'))
             return
         self.results.hide()
+        controls=control.AGENT.is_file() and self.ask(tr('Activer Pause et Play pour cette session UGS ? GRBL 1.1 et broche horaire pilotée requis. Sous 60 % hors secteur, pause automatique. Annuler conserve le suivi seul.'))
+        self.poll_power()
+        if self.low_power:
+            self.status.set_text(tr('Préparation bloquée · batterie faible'))
+            return
         self.folder=None
         def notify(text):
             GLib.idle_add(self.status.set_text,tr(text))
@@ -436,7 +474,7 @@ class App(Gtk.Window):
             self.status.set_text(tr(status)+tr(' · Retour enregistré localement.'))
             self.results.set_label(tr('Ouvrir les résultats') if ok else tr('Ouvrir la session'))
             self.results.show()
-        self.task(lambda:session.execute(self.pin,board,face,notify,self.stop),done,tr('Préparation du profil et du journal…'))
+        self.task(lambda:session.execute(self.pin,board,face,notify,self.stop,controls),done,tr('Préparation du profil et du journal…'))
 
     def open_results(self):
         target=next(self.folder.rglob('*_GRAVURE_ADAPTATIVE_*_REPORT.json'),None) if core.read(self.folder/'etat.json')['ok'] else None

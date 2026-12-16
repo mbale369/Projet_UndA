@@ -32,3 +32,7 @@ Aucune ouverture de port. Correction limitée au périphérique identifié aprè
 confirmation et authentification Linux, sans élargir les droits du groupe.
 Ne pas relancer le test UGS réel si un adaptateur est branché.
 - archives/ conserve les anciens paquets et leurs inventaires hors Git. docs/INSTALLATION.md accompagne le ZIP Lubuntu.
+
+## Pilotage facultatif 1.3
+
+Seule exception à la règle de lecture seule pour l’application, sur demande explicite de Kiunda et activation par session, la pause et la reprise du même envoi via UGS. Aucun accès direct au port, aucune coupe lancée par UndA. Ne jamais activer le pilotage sur matériel réel pendant les tests. Sources dans unda/control.py et unda/UndaLink.java, extension locale unda/unda-link.jar reconstruite avec tests/build_link.sh. Les tests de décodage tests/LinkTest.java utilisent des états synthétiques.

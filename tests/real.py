@@ -6,7 +6,7 @@ if os.environ.get('UNDA_TEST_XVFB')!='isolated' or len(sys.argv)!=3:
 tmp=tempfile.TemporaryDirectory()
 home=Path(tmp.name)
 os.environ.update(HOME=str(home),JAVA_TOOL_OPTIONS='-Duser.home='+str(home))
-from unda import core,bridge
+from unda import core,bridge,control
 subprocess.run(['cc',str(Path(__file__).with_name('close.c')),'-lX11','-o',home/'close'],check=True)
 for kit in sys.argv[1:]:
     core.load(Path(kit))
@@ -33,7 +33,7 @@ for pin in core.PINS:
                     confirmed.append(True)
                     stop.set()
             try:
-                bridge.run(folder,raw,s,note,stop)
+                bridge.run(folder,raw,s,note,stop,controls=True)
             except ValueError as e:print(str(e),flush=True)
             finally:
                 title=False
@@ -44,10 +44,15 @@ for pin in core.PINS:
                         break
                     time.sleep(.25)
                 print("Window", w[0] if w else "absente",flush=True)
+                for _ in range(80):
+                    if control.link.state()=="OFFLINE":break
+                    time.sleep(.1)
+                connected=control.link.state()=="OFFLINE"
+                print("UndA link",control.link.state(),flush=True)
                 if w: subprocess.run([home/'close',w[1]],check=True)
                 for _ in range(160):
                     if bridge.closed():break
                     time.sleep(.2)
             new=core.read(bridge.CONFIG)['autoLevelSettings']
             print(board,face,'loaded',bool(confirmed),'closed',bridge.closed(),'grid',core.shape(new),'diff',[k for k in s if k not in ('autoLevelProbeOffset','autoLevelProbeZeroHeight') and s[k]!=new.get(k)],flush=True)
-            assert title and confirmed and bridge.closed() and all(new[k]==s[k] for k in s if k not in ('autoLevelProbeOffset','autoLevelProbeZeroHeight'))
+            assert connected and title and confirmed and bridge.closed() and all(new[k]==s[k] for k in s if k not in ('autoLevelProbeOffset','autoLevelProbeZeroHeight'))

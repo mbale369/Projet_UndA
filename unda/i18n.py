@@ -129,3 +129,24 @@ EN.update({
         'Manual tracking only. No machine control or automatic resume.',
     'Préparation bloquée · batterie faible':'Preparation blocked · low battery',
 })
+
+EN.update({
+ 'Pilotage inactif':'Controls off','Connexion à UGS…':'Connecting to UGS…',
+ 'UGS hors connexion':'UGS disconnected','En attente de coupe':'Waiting for a cut',
+ 'Coupe en cours':'Cutting','Arrêt des axes…':'Stopping axes…',
+ 'Arrêt de la broche…':'Stopping spindle…','Pause confirmée par GRBL':'GRBL confirmed hold',
+ 'Demande en cours…':'Request pending…','Reprise en cours…':'Resuming…',
+ 'État non confirmé':'Unconfirmed state','Arrêt non garanti · vérifier UGS':'Stop unconfirmed · check UGS',
+ 'Liaison perdue · vérifier UGS':'Link lost · check UGS','Contrôleur incompatible':'Unsupported controller',
+ 'Contrôle indisponible':'Controls unavailable','Reprise refusée · vérifier UGS':'Resume denied · check UGS',
+ 'Relancer la broche et les axes ? Vérifier la zone libre, le même outil et le repère inchangé.':
+ 'Restart spindle and axes? Confirm clearance, same tool and unchanged origin.',
+ 'Activer Pause et Play pour cette session UGS ? GRBL 1.1 et broche horaire pilotée requis. Sous 60 % hors secteur, pause automatique. Annuler conserve le suivi seul.':
+ 'Enable Pause and Play for this UGS session? Requires GRBL 1.1 and a controlled clockwise spindle. Auto-pause below 60% off AC. Cancel for monitoring only.',
+ 'Batterie faible · Vérifier immédiatement les axes et la broche dans UGS.':'Low battery · Check axes and spindle in UGS immediately.',
+ 'Tâche en cours. Terminer le suivi avant de quitter.':'Finish monitoring before closing.',
+ 'Quitter coupe la surveillance et les commandes UndA. UGS reste actif. Continuer ?':
+ 'Closing stops monitoring and UndA controls. UGS remains active. Continue?',
+})
+
+EN['Échec de sauvegarde · vérifier UGS']='Save failed · check UGS'

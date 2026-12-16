@@ -1,7 +1,7 @@
-# UndA 1.2.1
+# UndA 1.3.0
 
 Assistant graphique hors ligne pour Universal Gcode Sender (UGS) sous Linux.
-Les mesures restent locales. Aucun accès au port série, aucun ordre machine.
+Les mesures restent locales. Seul UGS ouvre le port série. Le pilotage facultatif peut arrêter et relancer la broche et les axes.
 Lire [le guide](docs/guide.html) et [le bilan](docs/ESSAIS.md).
 
 ![Interface UndA avec la grille de palpage](docs/interface.png)
@@ -44,8 +44,8 @@ les composants externes absents du dépôt, notamment le moteur FIKA et UGS.
 ## Installation du paquet Lubuntu
 
 Suivre [INSTALLATION.md](docs/INSTALLATION.md). Le ZIP privé de transfert peut inclure UGS et le moteur local.
-Le suivi de batterie et les repères manuels ne commandent ni arrêt ni reprise.
-L'installation crée ~/.local/lib/unda/1.2.1, ~/.local/bin/unda et
+La pause batterie exige le pilotage actif et une coupe compatible. La reprise exige une confirmation manuelle.
+L'installation crée ~/.local/lib/unda/1.3.0, ~/.local/bin/unda et
 ~/.local/share/applications/unda.desktop sans remplacer d’existants.
 Les données sont séparées dans ~/.local/share/unda. Revenir au menu FIKA
 seulement après arrêt sûr, fermeture des applications et contrôle du profil.
@@ -69,10 +69,10 @@ vérifiées par empreinte. Cette variante ne doit pas être redistribuée implic
     /usr/bin/python3 -B prepare.py ../Projet_FIKA
     /usr/bin/python3 -B package.py --with-engine
 
-Depuis une version 1.0.0, 1.1.0, 1.1.1, 1.1.2 ou 1.2.0 standard, utiliser sh install.sh --upgrade avec le même
+Depuis une version 1.0.0, 1.1.0, 1.1.1, 1.1.2, 1.2.0 ou 1.2.1 standard, utiliser sh install.sh --upgrade avec le même
 type de paquet. Si le bureau garde en mémoire une ancienne commande, lancer
-`sh install.sh --repair-launchers` depuis les sources correspondant à la 1.2.1.
-Les anciens lanceurs standard des versions 1.0.0, 1.1.0, 1.1.1, 1.1.2 et 1.2.0 suivent désormais
+`sh install.sh --repair-launchers` depuis les sources correspondant à la 1.3.0.
+Les anciens lanceurs standard des versions 1.0.0, 1.1.0, 1.1.1, 1.1.2, 1.2.0 et 1.2.1 suivent désormais
 ~/.local/bin/unda. Pour ouvrir volontairement une de ces versions, utiliser
 le fichier UndA-original de son dossier. Les lanceurs personnalisés restent intacts.
 
@@ -84,3 +84,9 @@ xwininfo, cc, en-têtes X11 et le chemin UNDA_UGS défini :
 Emploi réservé à un environnement de test hors matériel. Le test lance et
 ferme UGS en écran virtuel et répertoire utilisateur temporaire. Il ne palpe
 pas. La cible Lubuntu n’a pas besoin des outils de développement.
+
+Le module local `unda/UndaLink.java` utilise les interfaces d’UGS 2.1.27 uniquement sur activation par session. Avec un kit de développement Java 17, exécuter `sh tests/build_link.sh` pour reconstruire `unda/unda-link.jar`. Pour vérifier le décodeur sans matériel, définir UGS_ROOT vers le répertoire ugsplatform-linux-x64 puis utiliser
+
+    sh tests/test_link.sh
+
+Lire les conditions et limites de Pause et Play dans [INSTALLATION.md](docs/INSTALLATION.md#6-pause-et-play-avec-ugs).

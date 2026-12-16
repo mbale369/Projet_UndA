@@ -63,3 +63,27 @@ if a.pin:
             assert not a.low_power and a.alert_key is None and alert.call_count==1
         data=core.read(core.DATA/'repères'/a.pin/board/face/'battery.json')
         assert data['step']==stages[4] and not data['resumable']
+
+from unda import control,power
+from unittest.mock import patch
+link=control.link
+assert not a.pause_button.get_sensitive() and not a.play_button.get_sensitive()
+a.supply=power.Supply(65,'Charging',True)
+link.received=time.monotonic()
+link.status='RUN'
+link.snapshot='RUN 9'
+a.update_control()
+assert a.pause_button.get_sensitive() and not a.play_button.get_sensitive()
+a.pause_button.clicked()
+assert link.command(a.supply)=='PAUSE 9'
+link.status='HELD'
+link.snapshot='HELD 9 XYZ'
+a.update_control()
+assert a.play_button.get_sensitive() and not a.pause_button.get_sensitive()
+with patch.object(a,'ask',return_value=False):
+    a.play_button.clicked()
+    assert link.command(a.supply)=='STATE'
+with patch.object(a,'ask',return_value=True):
+    a.play_button.clicked()
+    assert link.command(a.supply)=='PLAY 9'
+print('Pause and Play UI OK')

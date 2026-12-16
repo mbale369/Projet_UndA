@@ -69,7 +69,7 @@ edit('light','en')
 assert a.gear.get_label()=='Settings'
 if len(sys.argv)>1:assert a.face.get_active_id()=='b' and 'side B' in a.action.get_label() and 'Mode capture' not in a.kit.get_text()
 shot(a,'light')
-for widget in (a.status,a.warning,a.port_note,a.kit,a.drop.get_child()):
+for widget in (a.status,a.warning,a.port_note,a.kit,a.drop.get_child(),a.motion,a.battery):
     assert_contrast(widget)
 if a.pin:
     for widget in (a.grid,a.frame,a.action.get_child()):
