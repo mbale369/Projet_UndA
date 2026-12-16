@@ -1,5 +1,5 @@
 """Adaptateur UGS 2.1.27. Journal de palpage et liaison de pause facultative."""
-import copy, os, shutil, subprocess, time, math, json, zipfile
+import copy, threading, os, shutil, subprocess, time, math, json, zipfile
 from pathlib import Path
 from .core import DATA, PINS, digest, read, save, atomic, require, shape, profiles, identity, M
 from . import ugs as start, ugs as scans
@@ -31,13 +31,15 @@ def launcher():
     raise ValueError('UGS Linux 2.1.27 non reconnu. Vérifier la version et UNDA_UGS.')
 
 def preflight(settings):
-    binary=launcher()
     start.check_closed(LOCK)
+    binary=launcher()
     require(CONFIG.is_file() and not CONFIG.is_symlink() and LOG.is_file() and not LOG.is_symlink(),
             'Ouvrir puis fermer UGS une fois pour créer son profil et son journal.')
     before=digest(CONFIG)
     config=read(CONFIG)
-    old=config['autoLevelSettings']
+    old=config.get('autoLevelSettings') if isinstance(config,dict) else None
+    require(isinstance(old,dict) and isinstance(old.get('autoLevelProbeOffset'),dict),
+            'Profil AutoLevel incomplet. Ouvrir le module de palpage dans UGS 2.1.27 hors machine puis fermer UGS.')
     applied=copy.deepcopy(settings)
     require(applied.pop('autoLevelProbeZeroHeight')==0 and old.get('touchPlateThickness')==0,
             'Sonde sur outil uniquement. Vérifier l’épaisseur dans UGS.')
@@ -89,6 +91,32 @@ def process(folder,raw,s,points):
         return 'Audits cuivre et contour réussis · contrôle opérateur requis'
     return 'Audit cuivre réussi · contrôle opérateur requis'
 
+def startup_reason(line):
+    # Never persist raw JVM output, which may contain private paths.
+    hints=(
+        (('outofmemoryerror','could not reserve enough space','insufficient memory','cannot allocate memory'),'Mémoire insuffisante pour UGS. Fermer les applications inutilisées puis réessayer.'),
+        (('error opening zip file','agent library failed','processing of -javaagent failed'),'Module Pause/Play non chargé. Réessayer sans cocher le pilotage.'),
+        (('permission denied','access denied'),'Exécution refusée. Vérifier les permissions du lanceur UGS et de Java.'),
+        (('cannot open display','headlessexception','cannot connect to x',"can't connect to x"),'Affichage Java indisponible. Lancer UGS depuis la session graphique.'),
+        (('unsupportedclassversionerror','could not create the java virtual machine','java not found'),'Échec Java. Vérifier la distribution Linux complète UGS 2.1.27.'),
+    )
+    for patterns,hint in hints:
+        if any(fragment in line.lower() for fragment in patterns):
+            return hint
+
+def capture_startup(proc):
+    stream=getattr(proc,'stderr',None)
+    if stream is None:return
+    def drain():
+        try:
+            with stream:
+                while chunk:=stream.readline(4096):
+                    if not getattr(proc,'unda_reason',None):
+                        proc.unda_reason=startup_reason(chunk.decode('utf8','replace'))
+        except OSError:
+            pass
+    threading.Thread(target=drain,daemon=True).start()
+
 def follow(proc,folder,raw,s,notify,stop,stream):
     points=[]
     loaded=False
@@ -104,9 +132,12 @@ def follow(proc,folder,raw,s,notify,stop,stream):
             require(len(line)<=65536,'Ligne de journal trop longue')
             if not line:
                 if proc.poll() is not None and closed():
+                    if not loaded:
+                        raise ValueError(getattr(proc,'unda_reason',None) or
+                            'UGS arrêté avant le chargement. Tester le lanceur seul hors machine puis vérifier le journal UGS.')
                     raise ValueError('UGS fermé avant le relevé complet.')
                 if not loaded:
-                    require(time.monotonic()<deadline,'Chargement non confirmé par UGS')
+                    require(time.monotonic()<deadline,getattr(proc,'unda_reason',None) or 'Chargement non confirmé par UGS')
                 if LOG.exists():
                     missing=None
                     if LOG.stat().st_ino!=os.fstat(stream.fileno()).st_ino or LOG.stat().st_size<stream.tell():
@@ -166,7 +197,8 @@ def run(folder,raw,settings,notify,stop,controls=False):
                 proc=link.start(binary,raw,folder)
             else:
                 proc=subprocess.Popen([str(binary),str(raw)],cwd=binary.parent,stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
+                    stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,start_new_session=True)
+            capture_startup(proc)
         except BaseException:
             if closed() and digest(CONFIG)==written:
                 atomic(CONFIG,backup.read_bytes())
@@ -179,5 +211,4 @@ def run(folder,raw,settings,notify,stop,controls=False):
             raise
         finally:
             if proc.poll() is None:
-                import threading
                 threading.Thread(target=proc.wait,daemon=True).start()

@@ -1,4 +1,4 @@
-# UndA 1.3.0 sur Lubuntu
+# UndA 1.3.1 sur Lubuntu
 
 Copier le ZIP sur le PC. Les commandes ci-dessous supposent un terminal ouvert dans son dossier. Utiliser le compte habituel. Débrancher la machine pour toute l’installation et les essais. Fermer UndA et Universal Gcode Sender (UGS), le logiciel qui pilote la machine.
 
@@ -24,13 +24,13 @@ sudo apt install python3 python3-gi gir1.2-gtk-3.0 librsvg2-common unzip openssl
 Comparer la première empreinte avec celle du PC de départ, obtenue par un canal fiable. En cas de différence ou d’erreur, arrêter. Le contrôle interne détecte une copie défectueuse, il ne garantit pas l’origine du ZIP.
 
 ```sh
-sha256sum UndA-1.3.0-Lubuntu-FIKA.zip
+sha256sum UndA-1.3.1-Lubuntu-FIKA.zip
 ```
 
 Dans le même terminal, sans réutiliser un ancien dossier, lancer les commandes suivantes. Pour la version publique, retirer `-FIKA` du nom et de la variable. Elle ne contient pas le moteur FIKA.
 
 ```sh
-nom=UndA-1.3.0-Lubuntu-FIKA
+nom=UndA-1.3.1-Lubuntu-FIKA
 dossier=$(mktemp -d "$HOME/UndA-install.XXXXXX") &&
 unzip -q "$nom.zip" -d "$dossier" &&
 cd "$dossier/$nom" &&
@@ -45,14 +45,28 @@ Si UGS 2.1.27 est déjà reconnu, conserver son installation. Sinon, pour le paq
 
 ```sh
 dest="$HOME/Applications/UGS"
-test -f ugs-2.1.27-linux-x64.tar.gz &&
-mkdir -p "$dest" &&
-test ! -e "$dest/ugsplatform-linux-x64" &&
-tar -xzf ugs-2.1.27-linux-x64.tar.gz -C "$dest" &&
-"$dest/ugsplatform-linux-x64/bin/ugsplatform"
+racine="$dest/ugsplatform-linux-x64"
+if [ -e "$racine" ] || [ -L "$racine" ]; then
+    echo "Installation existante conservée dans $racine"
+elif [ -f ugs-2.1.27-linux-x64.tar.gz ]; then
+    mkdir -p "$dest" && tar -xzf ugs-2.1.27-linux-x64.tar.gz -C "$dest"
+else
+    echo "Archive UGS absente. Vérifier le dossier extrait."
+fi
+if [ -x "$racine/bin/ugsplatform" ]; then
+    echo "Lanceur trouvé. Pour le test séparé, utiliser la commande ci-dessous."
+else
+    echo "Lanceur absent ou non exécutable. Vérifier le chemin."
+fi
 ```
 
-Ouvrir puis fermer UGS une fois hors machine afin de créer le profil et le journal. Si UGS est installé ailleurs, choisir son fichier `bin/ugsplatform` dans les réglages d’UndA.
+Si le diagnostic indique déjà UGS 2.1.27 et la présence du profil et du journal, passer directement à la mise à jour. Pour tester UGS seul ou initialiser son profil, machine débranchée et UGS fermé, exécuter séparément
+
+```sh
+"$HOME/Applications/UGS/ugsplatform-linux-x64/bin/ugsplatform"
+```
+
+Fermer ensuite UGS normalement avant de préparer une face. Si le programme est déjà ouvert, UndA ne peut pas modifier le profil en cours. Ne jamais supprimer le verrou à la main. Si le lancement seul échoue, conserver le message du terminal. Si UGS est ailleurs, sélectionner son fichier `bin/ugsplatform` dans les réglages.
 
 ## 4. Installer UndA
 
@@ -62,7 +76,7 @@ Choisir une seule commande, toujours depuis le dossier extrait. Pour une premiè
 sh install.sh
 ```
 
-Pour mettre à jour une installation standard 1.0.0, 1.1.0, 1.1.1, 1.1.2, 1.2.0 ou 1.2.1, exécuter
+Pour mettre à jour une installation standard 1.0.0, 1.1.0, 1.1.1, 1.1.2, 1.2.0, 1.2.1 ou 1.3.0, exécuter
 
 ```sh
 sh install.sh --upgrade
@@ -75,7 +89,7 @@ Si le programme refuse une installation personnalisée, conserver les fichiers e
 "$HOME/.local/bin/unda"
 ```
 
-Vérifier la version 1.3.0, le chemin UGS et la présence du profil et du journal. Un port absent est attendu pendant le test hors machine. Les données restent dans `~/.local/share/unda`. Les kits des circuits sont séparés du logiciel.
+Vérifier la version 1.3.1, le chemin UGS et la présence du profil et du journal. Un port absent est attendu pendant le test hors machine. Les données restent dans `~/.local/share/unda`. Les kits des circuits sont séparés du logiciel.
 
 ## 5. Vérifier les fonctions disponibles
 
@@ -87,7 +101,7 @@ Vérifier la version 1.3.0, le chemin UGS et la présence du profil et du journa
 
 **Fonction expérimentale, testée hors machine. Ce dispositif ne remplace pas un arrêt d’urgence.** Le taux de rotation transmis par GRBL est une consigne, sans preuve physique de l’arrêt ou de la vitesse réelle. Une coupure secteur de la machine peut survenir indépendamment de la batterie du PC.
 
-- Activer le pilotage dans la confirmation proposée lors de la préparation. Annuler cette confirmation conserve le suivi seul. L’extension locale est chargée uniquement dans UGS 2.1.27 lancé par UndA. Une instance ouverte séparément reste indépendante.
+- Dans la fenêtre de préparation, vérifier la carte et la face. Laisser la case Pause et Play vide pour le suivi seul ou la cocher pour activer le pilotage. « Ouvrir UGS » applique le profil et ouvre le fichier. « Annuler » interrompt toute la préparation. L’extension locale est chargée uniquement dans UGS 2.1.27 lancé par UndA. Une instance ouverte séparément reste indépendante.
 - Garder UndA en marche. Les boutons sont indisponibles sans liaison, sans envoi en cours ou sans confirmation compatible de GRBL 1.1 avec broche horaire pilotée et état périodique. Pas de pause du palpage ou des déplacements manuels. Si le statut est inconnu, contrôler UGS et la machine.
 - **Pause** suspend l’envoi et demande le maintien des axes. Une fois l’immobilisation signalée, UndA demande une seule fois la coupure de broche. La position retenue est celle de fin de décélération. Aucun retour à 00 ou dégagement Z. Ne pas déplacer les axes, changer d’outil ou utiliser en parallèle les commandes de reprise d’UGS.
 - Sous 60 % en décharge et avec l’absence de secteur confirmée pendant au moins cinq secondes, le même mécanisme demande la pause. Le secteur présent ou indéterminé inhibe le déclenchement. Brancher le chargeur ne relance jamais la coupe.

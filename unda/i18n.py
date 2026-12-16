@@ -150,3 +150,23 @@ EN.update({
 })
 
 EN['Échec de sauvegarde · vérifier UGS']='Save failed · check UGS'
+
+EN.update({
+'Annuler':'Cancel','Préparer la face {}':'Prepare side {}','Ouvrir UGS':'Open UGS',
+'Session UGS interrompue':'UGS session interrupted','Préparation bloquée':'Cannot prepare UGS',
+'Préparation annulée':'Preparation cancelled',
+'Activer Pause et Play pour cette session':'Enable Pause and Play for this session',
+'GRBL 1.1 et broche horaire pilotée requis. Pause automatique sous 60 % hors secteur. Laisser décoché pour le suivi seul.':'Requires GRBL 1.1 and a controlled clockwise spindle. Auto-pause below 60% off AC. Leave unchecked for monitoring only.',
+'UndA va appliquer le profil et ouvrir le fichier dans UGS. Aucun palpage ni usinage ne démarre ici.':'UndA will apply the profile and open the file in UGS. This does not start probing or cutting.',
+'UGS est déjà ouvert. Attendre la fin de toute opération, fermer UGS normalement puis réessayer. UndA doit charger le profil avant de démarrer UGS.':'UGS is already open. Wait until all operations are complete, close UGS normally and try again. UndA needs to load the profile before starting UGS.',
+'Verrou UGS détecté dans ~/.ugsplatform/lock. Attendre la fermeture complète. Si le verrou persiste, vérifier les autres sessions. Ne pas supprimer le verrou.':'UGS lock detected at ~/.ugsplatform/lock. Wait until UGS closes completely. If the lock remains, check other sessions. Do not delete the lock.',
+})
+EN.update({
+'Mémoire insuffisante pour UGS. Fermer les applications inutilisées puis réessayer.':'Insufficient memory for UGS. Close unused applications and try again.',
+'Module Pause/Play non chargé. Réessayer sans cocher le pilotage.':'Pause/Play module failed to load. Retry with controls unchecked.',
+'Exécution refusée. Vérifier les permissions du lanceur UGS et de Java.':'Execution denied. Check UGS launcher and Java permissions.',
+'Affichage Java indisponible. Lancer UGS depuis la session graphique.':'Java display unavailable. Start UGS from the graphical desktop.',
+'Échec Java. Vérifier la distribution Linux complète UGS 2.1.27.':'Java failed. Check the full UGS 2.1.27 Linux distribution.',
+'UGS arrêté avant le chargement. Tester le lanceur seul hors machine puis vérifier le journal UGS.':'UGS exited before loading. Test its launcher separately with the machine disconnected and check the UGS log.',
+})
+EN['Profil AutoLevel incomplet. Ouvrir le module de palpage dans UGS 2.1.27 hors machine puis fermer UGS.']='Incomplete AutoLevel profile. Open the probe module in UGS 2.1.27 with the machine disconnected, then close UGS.'

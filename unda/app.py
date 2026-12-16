@@ -10,6 +10,10 @@ from . import preferences as prefs, settings, ports, style
 from .i18n import tr
 
 CSS=b"""
+#unda-dialog, #unda-dialog > box, #unda-body {background-color:#23282e; background-image:none;}
+#unda-dialog #message, #unda-dialog #title, #unda-dialog checkbutton label {color:#f2f4f6; text-shadow:none;}
+#unda-dialog #fine {color:#cfdae4;}
+
 headerbar {background:#1b1b1d;border:none;}
 window, dialog {background:linear-gradient(to bottom right,#292a2c,#101011);color:#e8e6df;}
 label {color:#e8e6df;font: 16px Sans;}
@@ -320,13 +324,32 @@ class App(Gtk.Window):
             return not self.ask(tr('Quitter coupe la surveillance et les commandes UndA. UGS reste actif. Continuer ?'))
         return self.busy
 
+    def question(self,title,text,accept=None,optional=False):
+        dialog=Gtk.Dialog(title=title,transient_for=self,modal=True)
+        dialog.set_name('unda-dialog')
+        dialog.set_default_size(490,-1)
+        area=dialog.get_content_area()
+        area.set_name('unda-body')
+        area.set_border_width(18)
+        area.set_spacing(14)
+        area.add(label(title,'title'))
+        area.add(label(text,'message'))
+        choice=Gtk.CheckButton(label=tr('Activer Pause et Play pour cette session'))
+        if optional:
+            area.add(choice)
+            area.add(label(tr('GRBL 1.1 et broche horaire pilotée requis. Pause automatique sous 60 % hors secteur. Laisser décoché pour le suivi seul.'),'fine'))
+        dialog.add_button(tr('Annuler') if accept else tr('Fermer'),Gtk.ResponseType.CANCEL)
+        if accept:
+            dialog.add_button(accept,Gtk.ResponseType.OK).set_name('action')
+        dialog.set_default_response(Gtk.ResponseType.CANCEL)
+        dialog.show_all()
+        try:
+            return dialog.run()==Gtk.ResponseType.OK,choice.get_active()
+        finally:
+            dialog.destroy()
+
     def ask(self,text):
-        dialog=Gtk.MessageDialog(transient_for=self,modal=True,message_type=Gtk.MessageType.QUESTION,
-                                 buttons=Gtk.ButtonsType.CANCEL,text=text)
-        dialog.add_button(tr('Confirmer'),Gtk.ResponseType.OK)
-        result=dialog.run()
-        dialog.destroy()
-        return result==Gtk.ResponseType.OK
+        return self.question('UndA',text,tr('Confirmer'))[0]
 
     def cancel_task(self):
         if self.ask(tr('Interrompre cette tâche ? Arrêter le suivi ne stoppe pas la machine. Un calcul déjà amorcé se termine.')):
@@ -434,7 +457,20 @@ class App(Gtk.Window):
         self.results.hide()
 
     def prepare(self):
-        def checked(device):
+        settings_for_face=self.selection()[1]
+        def inspect_launch():
+            try:
+                bridge.preflight(settings_for_face)
+            except (ValueError,OSError,KeyError,TypeError) as exc:
+                return None,str(exc)
+            return ports.inspect(prefs.current['port']),None
+        def checked(result):
+            device,error=result
+            if error is not None:
+                self.status.set_text(tr(error))
+                self.question(tr('Préparation bloquée'),tr(error))
+                return
+            self.status.set_text(tr('Vérifier la carte et la face. UGS doit être fermé.'))
             self.port_note.set_text(settings.summary(device))
             if device.state=='denied' and prefs.current['prompt']:
                 def after(text):
@@ -449,23 +485,23 @@ class App(Gtk.Window):
                 return
             self.launch()
 
-        self.task(lambda:ports.inspect(prefs.current['port']),checked,tr('Vérification du port…'))
+        self.task(inspect_launch,checked,tr('Vérification du port…'))
 
     def launch(self):
         board,face=self.board.get_active_id(),self.face.get_active_id()
         msg=tr('Confirmer la fin de la face A, le retournement et le nouveau repère.') if face=='b' else tr('Confirmer la carte et le repère de la face A.')
         if self.pin not in core.PINS or core.identity is None:msg+=' '+tr('Capture seule, sans correction.')
-        if not self.ask(board+' · '+face.upper()+'\n'+msg+'\n'+tr('Face vierge, sonde sur outil. UGS fermé. Un relevé neuf sera nécessaire.')):return
+        title=tr('Préparer la face {}').format(face.upper())
+        details=board+' · '+self.grid.get_text()+'\n\n'+msg+'\n'+tr('Face vierge, sonde sur outil. UGS fermé. Un relevé neuf sera nécessaire.')+'\n\n'+tr('UndA va appliquer le profil et ouvrir le fichier dans UGS. Aucun palpage ni usinage ne démarre ici.')
+        confirmed,controls=self.question(title,details,tr('Ouvrir UGS'),control.AGENT.is_file())
+        if not confirmed:
+            self.status.set_text(tr('Préparation annulée'))
+            return
         self.poll_power()
         if self.low_power:
             self.status.set_text(tr('Préparation bloquée · batterie faible'))
             return
         self.results.hide()
-        controls=control.AGENT.is_file() and self.ask(tr('Activer Pause et Play pour cette session UGS ? GRBL 1.1 et broche horaire pilotée requis. Sous 60 % hors secteur, pause automatique. Annuler conserve le suivi seul.'))
-        self.poll_power()
-        if self.low_power:
-            self.status.set_text(tr('Préparation bloquée · batterie faible'))
-            return
         self.folder=None
         def notify(text):
             GLib.idle_add(self.status.set_text,tr(text))
@@ -474,6 +510,8 @@ class App(Gtk.Window):
             self.status.set_text(tr(status)+tr(' · Retour enregistré localement.'))
             self.results.set_label(tr('Ouvrir les résultats') if ok else tr('Ouvrir la session'))
             self.results.show()
+            if not ok and not self.stop.is_set():
+                self.question(tr('Session UGS interrompue'),tr(status))
         self.task(lambda:session.execute(self.pin,board,face,notify,self.stop,controls),done,tr('Préparation du profil et du journal…'))
 
     def open_results(self):

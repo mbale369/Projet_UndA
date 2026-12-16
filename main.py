@@ -13,6 +13,10 @@ def main():
               tr('Correction FIKA') if core.identity else tr('Mode capture'))
         print('USB',ports.inspect(preferences.current['port']))
         print('UI',preferences.language(),preferences.current['theme'])
+        try:
+            bridge.start.check_closed(bridge.LOCK)
+            print('UGS · OK')
+        except ValueError as e: print(tr(str(e)))
         try: print('UGS 2.1.27',bridge.launcher())
         except ValueError as e: print(tr(str(e)))
         print(tr('Préférences et journal présents'),bridge.CONFIG.is_file() and bridge.LOG.is_file())

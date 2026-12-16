@@ -37,8 +37,10 @@ def ugs_process_running():
 
 
 def check_closed(lock):
-    if os.path.lexists(lock) or ugs_process_running():
-        raise ValueError('Fermer UGS et vérifier son verrou avant la préparation.')
+    if ugs_process_running():
+        raise ValueError('UGS est déjà ouvert. Attendre la fin de toute opération, fermer UGS normalement puis réessayer. UndA doit charger le profil avant de démarrer UGS.')
+    if os.path.lexists(lock):
+        raise ValueError('Verrou UGS détecté dans ~/.ugsplatform/lock. Attendre la fermeture complète. Si le verrou persiste, vérifier les autres sessions. Ne pas supprimer le verrou.')
 
 
 @contextmanager

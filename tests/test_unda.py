@@ -133,6 +133,12 @@ class Cases(unittest.TestCase):
         obj['autoLevelSettings']['touchPlateThickness']=2
         core.save(self.config,obj)
         with self.assertRaises(ValueError):bridge.preflight(self.s)
+    def test_missing_profile(self):
+        core.save(self.config,{})
+        with self.assertRaisesRegex(ValueError,'AutoLevel incomplet'):
+            bridge.preflight(self.s)
+        self.assertEqual(core.read(self.config),{})
+
     def test_preflight_no_write(self):
         before=core.digest(self.config)
         _,_,conf=bridge.preflight(self.s)

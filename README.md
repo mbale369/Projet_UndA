@@ -1,4 +1,4 @@
-# UndA 1.3.0
+# UndA 1.3.1
 
 Assistant graphique hors ligne pour Universal Gcode Sender (UGS) sous Linux.
 Les mesures restent locales. Seul UGS ouvre le port série. Le pilotage facultatif peut arrêter et relancer la broche et les axes.
@@ -45,7 +45,7 @@ les composants externes absents du dépôt, notamment le moteur FIKA et UGS.
 
 Suivre [INSTALLATION.md](docs/INSTALLATION.md). Le ZIP privé de transfert peut inclure UGS et le moteur local.
 La pause batterie exige le pilotage actif et une coupe compatible. La reprise exige une confirmation manuelle.
-L'installation crée ~/.local/lib/unda/1.3.0, ~/.local/bin/unda et
+L'installation crée ~/.local/lib/unda/1.3.1, ~/.local/bin/unda et
 ~/.local/share/applications/unda.desktop sans remplacer d’existants.
 Les données sont séparées dans ~/.local/share/unda. Revenir au menu FIKA
 seulement après arrêt sûr, fermeture des applications et contrôle du profil.
@@ -69,10 +69,10 @@ vérifiées par empreinte. Cette variante ne doit pas être redistribuée implic
     /usr/bin/python3 -B prepare.py ../Projet_FIKA
     /usr/bin/python3 -B package.py --with-engine
 
-Depuis une version 1.0.0, 1.1.0, 1.1.1, 1.1.2, 1.2.0 ou 1.2.1 standard, utiliser sh install.sh --upgrade avec le même
+Depuis une version 1.0.0, 1.1.0, 1.1.1, 1.1.2, 1.2.0, 1.2.1 ou 1.3.0 standard, utiliser sh install.sh --upgrade avec le même
 type de paquet. Si le bureau garde en mémoire une ancienne commande, lancer
-`sh install.sh --repair-launchers` depuis les sources correspondant à la 1.3.0.
-Les anciens lanceurs standard des versions 1.0.0, 1.1.0, 1.1.1, 1.1.2, 1.2.0 et 1.2.1 suivent désormais
+`sh install.sh --repair-launchers` depuis les sources correspondant à la 1.3.1.
+Les anciens lanceurs standard des versions 1.0.0, 1.1.0, 1.1.1, 1.1.2, 1.2.0, 1.2.1 et 1.3.0 suivent désormais
 ~/.local/bin/unda. Pour ouvrir volontairement une de ces versions, utiliser
 le fichier UndA-original de son dossier. Les lanceurs personnalisés restent intacts.
 

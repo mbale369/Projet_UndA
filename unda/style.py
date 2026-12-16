@@ -5,6 +5,10 @@ from .preferences import current
 # GTK can keep a dark notebook stack, even when the dialog background is light.
 # Define both sides of each foreground/background pair, including nested nodes.
 LIGHT=b"""
+#unda-dialog, #unda-dialog > box, #unda-body {background-color:#dfe2e0; background-image:none;}
+#unda-dialog #message, #unda-dialog #title, #unda-dialog checkbutton label {color:#17242c;}
+#unda-dialog #fine {color:#273b46;}
+
 window,dialog,headerbar,actionbar,notebook header {
     background:#cbd1d3; color:#17242c; border-color:#839197; box-shadow:none;
 }

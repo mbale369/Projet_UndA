@@ -101,3 +101,29 @@ edit('system','system')
 assert prefs.language()=='en' and a.gear.get_label()=='Settings'
 assert a.get_title()=='UndA'
 print('GTK FR EN light dark system OK')
+
+from unittest.mock import patch
+for mode in ('dark','light'):
+    edit(mode,'en')
+    checked=[]
+    def inspect_question():
+        dialog=next(w for w in Gtk.Window.list_toplevels() if w.get_name()=='unda-dialog')
+        body=dialog.get_content_area()
+        try:
+            for widget in body.get_children():
+                if isinstance(widget,Gtk.Label):
+                    assert_contrast(widget)
+                    checked.append(widget.get_text())
+                if isinstance(widget,Gtk.CheckButton):
+                    assert not widget.get_active()
+                    assert_contrast(widget.get_child())
+            shot(dialog,'confirm-'+mode)
+        finally:
+            dialog.response(Gtk.ResponseType.CANCEL)
+        return False
+    GLib.timeout_add(300,inspect_question)
+    with patch.object(a,'task') as task:
+        a.launch()
+        task.assert_not_called()
+    assert len(checked)==3 and 'Prepare side B' in checked[0] and 'UGS' in checked[1]
+print('Confirmation dialogs and cancellation OK')

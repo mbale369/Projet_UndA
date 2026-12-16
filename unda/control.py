@@ -56,7 +56,7 @@ class Link:
         try:
             proc=subprocess.Popen([str(binary),'-J-javaagent:'+str(AGENT)+'='+path,str(raw)],
                 cwd=binary.parent,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,start_new_session=True)
+                stderr=subprocess.PIPE,start_new_session=True)
         except BaseException:
             server.close()
             tmp.cleanup()
