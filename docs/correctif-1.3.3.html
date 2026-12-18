@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>UndA 1.3.3 · Analyse et correctif du lancement UGS</title>
+<style>
+*{box-sizing:border-box}
+body{margin:auto;max-width:900px;padding:4vw;color:#e8e6df;background:radial-gradient(ellipse at top left,#292929,#101011 68%) fixed;font:17px/1.6 system-ui,Sans;accent-color:#649cf0}
+h1{font-size:clamp(30px,5vw,52px);margin:.2em 0 .1em;letter-spacing:-.02em;font-weight:700}
+h2{color:#c4dfff;margin-top:1.8em;font-size:1.25em}
+small{color:#adb8c1;letter-spacing:.08em}
+article,details{padding:clamp(14px,3vw,26px);border:1px solid #adb8c144;background:linear-gradient(140deg,#adb8c11c,#18191bc9);border-radius:18px;margin:16px 0;box-shadow:inset 0 1px #ffffff18,0 14px 36px #0003}
+summary{cursor:pointer;color:#c4dfff;font-weight:650}
+strong{color:#ffe4b5}
+code{color:#c4dfff;overflow-wrap:anywhere}
+li{margin:10px 0}
+:focus-visible{outline:3px solid #d8a45d;outline-offset:3px}
+a{color:#c4dfff}
+.badge{display:inline-block;padding:3px 10px;border:1px solid #64b8a066;border-radius:999px;color:#c9f4df;font-size:13px;letter-spacing:.06em}
+.warn{border-color:#d8a45d66;background:linear-gradient(140deg,#d8a45d1a,#18191bc9)}
+.ok{border-color:#64b8a066}
+table{border-collapse:collapse;width:100%;margin:.6em 0;font-size:.95em}
+th,td{border-bottom:1px solid #adb8c133;padding:8px 6px;text-align:left;vertical-align:top}
+th{color:#ffd3bd;font-weight:600}
+footer{color:#b5b5b1;font-size:.9em;margin-top:2em}
+</style>
+<main>
+<small>UNDA　/　ANALYSE ET CORRECTIF　/　16 DÉCEMBRE 2026</small>
+<h1>UndA 1.3.3</h1>
+<p class="badge">Lancement UGS fiabilisé</p>
+
+<h2>Ce qui change, et pourquoi</h2>
+<p>Sur le PC HP, le lancement échouait sur <code>NameError: name 'archive_stale_lock' is not defined</code>. La cause est un <strong>mélange de versions</strong> : un fichier <code>bridge.py</code> récent appelait une fonction ajoutée dans <code>ugs.py</code> 1.3.2, alors que le dossier installé contenait encore une autre version de <code>ugs.py</code>. Le code ne vérifiait pas son propre assemblage avant de préparer UGS.</p>
+<p>La 1.3.3 ajoute un contrôle <strong>avant toute action</strong> : si le dossier UndA est incomplet ou mélangé, l’application affiche « Installation UndA incomplète ou mélangée. Réinstaller depuis un ZIP complet puis relancer UndA. » au lieu d’une erreur Python brute. Le même contrôle figure dans <code>./UndA --doctor</code>.</p>
+
+<article class="ok">
+<strong>Procédure sur le PC HP</strong>
+<ol>
+<li>Fermer UndA et UGS. Débrancher la machine par prudence.</li>
+<li>Sur le PC HP, supprimer ou renommer le dossier installé mélangé, par exemple <code>~/.local/lib/unda/1.3.2</code> (à faire avec accord explicite).</li>
+<li>Copier le nouveau ZIP <code>UndA-1.3.3-Lubuntu-FIKA.zip</code> (ou <code>UndA-1.3.3-Lubuntu.zip</code> pour la version publique).</li>
+<li>Extraire dans un dossier neuf et vérifier <code>sha256sum -c --quiet SHA256SUMS</code>.</li>
+<li>Lancer <code>sh install.sh</code> (ou <code>sh install.sh --upgrade</code> si l’installation 1.3.1/1.3.2 est intacte), puis <code>~/.local/bin/unda --doctor</code>.</li>
+</ol>
+</article>
+
+<h2>Améliorations livrées</h2>
+<table>
+<tr><th>Domaine</th><th>Changement</th></tr>
+<tr><td>Fiabilité</td><td>Contrôle d’assemblage <code>bridge.check_installation()</code> : liste des fonctions attendues dans <code>ugs.py</code> ; message lisible en cas de mélange.</td></tr>
+<tr><td>Fiabilité disque</td><td><code>core.atomic()</code> supprime le fichier temporaire en cas d’échec, au lieu de laisser un fragment derrière lui.</td></tr>
+<tr><td>Installation</td><td><code>install.sh</code> lit la version dans <code>unda/__init__.py</code> (une seule source de vérité) et reconnaît <code>1.3.2</code> pour la mise à jour et la réparation des lanceurs.</td></tr>
+<tr><td>Interface</td><td>Style X-RAY BLACK graphite / Sapphire / Titanium / Amber : contour de focus sur les boutons et la zone de dépôt, hover du bouton principal, barre de défilement discrète, textes d’état et de port sélectionnables et contrastés.</td></tr>
+<tr><td>Robustesse UI</td><td>« Ouvrir les résultats » vérifie le dossier et l’état avant ouverture ; message clair si le gestionnaire de fichiers refuse.</td></tr>
+<tr><td>Tests</td><td>49 tests unitaires, plus un test dédié au mélange d’installation ; tests des lanceurs, de l’interface GTK, du rejeu et d’UGS hors machine.</td></tr>
+</table>
+
+<h2>Vérifications effectuées</h2>
+<ul>
+<li>Suite unitaire : <strong>49 tests OK</strong> (Python système, sans matériel).</li>
+<li>Lanceurs : installation, réparation répétée, lanceur personnalisé préservé, <strong>OK</strong>.</li>
+<li>Interface GTK sous Xvfb : thèmes clair, sombre, système ; français et anglais ; contrastes ≥ 7:1 mesurés ; <strong>OK</strong>.</li>
+<li>Rejeu synthétique : 8 faces, audits cuivre et contours conformes ; <strong>OK</strong>.</li>
+<li>UGS 2.1.27 hors machine sous Xvfb : 8 faces chargées et refermées proprement, profil relu ; <strong>OK</strong>.</li>
+<li>ZIP 1.3.3 : 46 fichiers, <code>SHA256SUMS</code> vérifié, installation dans un HOME isolé et diagnostic <code>UndA installation · OK</code> ; <strong>OK</strong>.</li>
+</ul>
+
+<details><summary>Limites et ce qui n’a pas été testé</summary>
+<p>Aucun essai sur la machine réelle, aucun palpage ni usinage. Les tests UGS utilisent un écran virtuel et des répertoires temporaires. L’image fournie ne permet pas de lire tout son texte ; le diagnostic s’appuie sur le message visible et sur le code. Le comportement réel d’impression et UGS pourra être confirmé sur le PC HP après réinstallation.</p>
+</details>
+
+<footer>Sources : dépôt Projet_UndA, guide opérateur, INSTALLATION.md, ESSAIS.md. Correctif ciblé, sans changer l’arborescence du projet.</footer>
+</main>
+</html>

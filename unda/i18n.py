@@ -75,8 +75,14 @@ def tr(text):
         return text
     if text in EN:
         return EN[text]
-    for prefix in ('Palpage · ','Cuivre refusé · ','Fichier modifié : '):
-        if text.startswith(prefix):return EN[prefix]+text[len(prefix):]
+    for prefix in ('Palpage · ','Cuivre refusé · ','Fichier modifié : ',
+                   ' · carte de référence prudente, '):
+        if text.startswith(prefix):
+            tail=text[len(prefix):]
+            if prefix==' · carte de référence prudente, ':
+                tail=tail.replace(' point(s) bas isolé(s) corrigé(s), carte brute conservée',
+                                  ' isolated low point(s) corrected, raw map preserved')
+            return EN[prefix]+tail
     return text
 
 EN.update({
@@ -170,3 +176,57 @@ EN.update({
 'UGS arrêté avant le chargement. Tester le lanceur seul hors machine puis vérifier le journal UGS.':'UGS exited before loading. Test its launcher separately with the machine disconnected and check the UGS log.',
 })
 EN['Profil AutoLevel incomplet. Ouvrir le module de palpage dans UGS 2.1.27 hors machine puis fermer UGS.']='Incomplete AutoLevel profile. Open the probe module in UGS 2.1.27 with the machine disconnected, then close UGS.'
+EN.update({
+'Verrou UGS résiduel archivé.':'Leftover UGS lock archived.',
+'Le verrou UGS a changé pendant la vérification. Réessayer.':'The UGS lock changed during verification. Try again.',
+'Un processus Java ou UGS est actif. Fermer UGS normalement puis réessayer.':'A Java or UGS process is active. Close UGS normally and try again.',
+'Installation UndA incomplète ou mélangée. Réinstaller depuis un ZIP complet puis relancer UndA.':'Incomplete or mixed UndA installation. Reinstall from a complete ZIP and start UndA again.',
+'Installation UndA':'UndA installation',
+'Ouverture du dossier refusée':'Could not open the folder',
+})
+
+EN['Suivi actif · ouvrir le fichier cuivre RAW de la face avant le palpage.']='Monitoring · open the RAW copper file for this side before probing.'
+EN.update({
+'Fin de gravure · archiver':'Finish cut and archive',
+'Choisir le dossier carte du workflow FIKA':'Choose the FIKA workflow board folder',
+'Session seule':'Session only','Utiliser ce dossier':'Use this folder',
+'Confirmer que la gravure est terminée et archiver la correction de cette session ?':'Confirm machining has finished and archive this session’s correction?',
+'Correction archivée.':'Correction archived.',
+'Choisir le dossier de la carte FIKA sélectionnée.':'Choose the selected FIKA board folder.',
+'Dossier de face invalide.':'Invalid board side folder.',
+'Le parcours ou le profil du workflow FIKA diffère du kit.':'The FIKA workflow toolpath or profile differs from the kit.',
+'La correction courante a changé. Archivage annulé.':'The current correction changed. Archiving cancelled.',
+'Emplacement d’archivage invalide.':'Invalid archive location.',
+})
+
+EN.update({
+ 'Surveillance UGS active':'UGS monitoring active',
+ 'Fin UGS confirmée · correction archivée.':'UGS completion confirmed · correction archived.',
+ 'Fin UGS détectée · archivage refusé, vérifier la correction courante.':'UGS completion detected · archive refused, check the current correction.',
+})
+EN.update({
+'Points suspects · vérifier et refaire le palpage sur la même face.':'Suspect points · inspect and probe the same side again.',
+'Premier relevé propre · refaire pour confirmer.':'First clean scan · probe again to confirm.',
+'Relevés différents · refaire pour confirmer.':'Scans differ · probe again to confirm.',
+})
+EN.update({
+'Palpage local enregistré · 20 points · voir le retour ZIP.':'Local probe recorded · 20 points · see the return ZIP.',
+'Face A reconnue · grille complète ou relevé local X96 à 102 / Y−52 à −44.':'Side A recognized · full grid or local probe X96 to 102 / Y−52 to −44.',
+'Palpage local · hauteur hors limites.':'Local probe · height out of bounds.',
+'Palpage local · nœud invalide ou doublon.':'Local probe · invalid or duplicate node.',
+'Palpage local · grille incomplète.':'Local probe · incomplete grid.',
+})
+
+EN['Kits FIKA V2 et V3 R4 ou compacts 0,10–0,18 / 0,12–0,18 / 0,12–0,24, et format UndA v1.']='FIKA V2 and V3 R4 or compact 0.10–0.18 / 0.12–0.18 / 0.12–0.24 kits, and UndA v1 format.'
+
+EN[' · Aucun G-code généré : relevé refusé.']=' · No G-code generated: scan refused.'
+EN[' · Aucun G-code généré : relevé refusé par le contrôle qualité.']=' · No G-code generated: scan refused by quality control.'
+EN[' · carte de référence prudente, ']=' · conservative reference map, '
+EN.update({
+})
+
+EN[' · carte de référence prudente, ']=' · conservative reference map, '
+EN.update({
+'Aucun G-code généré : relevé refusé par le contrôle qualité.':'No G-code generated: scan refused by quality control.',
+})
+EN['RAW ouvert non reconnu par le kit importé · vérifier le dossier carte et la révision du kit.']='RAW not recognized by the imported kit · check the board folder and kit revision.'

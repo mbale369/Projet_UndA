@@ -7,6 +7,25 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA = Path.home()/'.local/share/unda'
 PINS = {'97b08ab20378890d201d40942da02dd3bf6a47898947dc16d96f723e14890252':'V2',
         '541e38ed3880d6189f8dc6aee72f42c4bd97833f76c9a56f870bef6797a78a6a':'V3'}
+COMPACT_PINS = {'bd64afc66b5658622ee2e9ae9d256f8fad1d5601f63623cb12ef194a218fe6f3': 'V2', '06a3ae9cd4c62de3e1312174da994d0e68731f4b52efb7b3b5a68f336469c090': 'V3'}
+# Lot compact 0,12 mm nominal, ajout 0,06 mm, plafond 0,18 mm.
+COMPACT_012_PINS = {'43bc2956b066c037cdca220c3e0e146bd4121031326eb119ef1685d4651a57be': 'V2', 'a9350ddffaa2f77379c38a8538b5434344365af38e80297451239d6fff58a0ea': 'V3'}
+# Lot compact 0,12 mm nominal, ajout 0,12 mm (terme d'enfoncement borné), plafond 0,24 mm.
+COMPACT_024_PINS = {'33cea7dbf7324e936d9048a0465480c60275a7a0cd4b014f2e874313cfc226fc': 'V2', '03b991e44c64f0cc1c2cb1106906f4864f22abf33d642036c532597a0fd6428f': 'V3'}
+COMPACT_ALL = dict(COMPACT_PINS) | dict(COMPACT_012_PINS) | dict(COMPACT_024_PINS)
+PINS.update(COMPACT_PINS)
+PINS.update(COMPACT_012_PINS)
+PINS.update(COMPACT_024_PINS)
+
+def compact_profile(pin):
+    """Retourne (nominal, max_extra, libellé) du lot compact reconnu."""
+    if pin in COMPACT_PINS:
+        return .10, .08, '0,10–0,18'
+    if pin in COMPACT_012_PINS:
+        return .12, .06, '0,12–0,18'
+    if pin in COMPACT_024_PINS:
+        return .12, .12, '0,12–0,24'
+    return None
 M = 1024**2
 
 def require(ok, message):
@@ -25,17 +44,27 @@ def read(path):
     return json.loads(path.read_text(encoding='utf8'))
 
 def atomic(path, data):
-    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
-        f.write(data)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(f.name, path)
-    fd = os.open(path.parent, os.O_DIRECTORY)
+    name = None
     try:
-        os.fsync(fd)
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
+            name = f.name
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(name, path)
+        name = None
+        fd = os.open(path.parent, os.O_DIRECTORY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        require(path.read_bytes() == data, 'Échec de relecture')
     finally:
-        os.close(fd)
-    require(path.read_bytes() == data, 'Échec de relecture')
+        if name is not None:
+            try:
+                os.unlink(name)
+            except OSError:
+                pass
 
 def save(path, obj):
     atomic(path, json.dumps(obj, ensure_ascii=False, indent=2).encode())
@@ -103,7 +132,14 @@ def describe(folder, pin):
         if identity is not None:
             identity.PCB_ROOT = base
         boards = {}
-        for key in read(root/'WORKFLOW_CONTEXT.json')['boards']:
+        entries=read(root/'WORKFLOW_CONTEXT.json')['boards']
+        compact = compact_profile(pin)
+        if compact is not None:
+            nominal, max_extra, _ = compact
+            require(len(entries)==2 and all(e.get('nominal_depth_mm')==nominal
+                    and e.get('max_extra_mm')==max_extra for e in entries.values()),
+                    'Profondeur du kit compact invalide')
+        for key in entries:
             p = root/'PROFILS_AUTOLEVEL'/(key+'.json')
             profile = read(p)
             settings = profiles.validate_profile(profile,p)
@@ -112,6 +148,13 @@ def describe(folder, pin):
             for face in 'ab':
                 raw = (p.parent/profile['gcode_files']['face_'+face]).resolve()
                 require(raw.is_relative_to(root.resolve()), 'Parcours invalide')
+                if compact is not None:
+                    nominal, max_extra, _ = compact
+                    adaptive=read(raw.parent/'PROFIL_GRAVURE_ADAPTATIVE.json')
+                    require(adaptive.get('enabled') is True
+                            and adaptive.get('nominal_depth_mm')==nominal
+                            and adaptive.get('max_extra_mm')==max_extra,
+                            'Profil adaptatif du kit compact invalide')
                 if identity is None:
                     entry = read(root/'WORKFLOW_CONTEXT.json')['boards'][key]
                     require(entry['expected_points']==profile['expected_points']==nx*ny
@@ -127,7 +170,8 @@ def describe(folder, pin):
                         and tuple(settings[k] for k in ['minX','maxX','minY','maxY'])==identity.scan_frame(key)
                         and settings['stepResolution']==identity.workflow_step(key,root),'Profil incompatible')
                 boards[key][face] = (raw,settings)
-        return 'FIKA '+PINS[pin]+' · R4',boards
+        compact = compact_profile(pin)
+        return 'FIKA '+PINS[pin]+(' · '+compact[2] if compact else ' · R4'),boards
     require((folder/'unda.json').is_file(), 'Kit non reconnu. Utiliser un R4 vérifié ou un kit unda.v1.')
     m = read(folder/'unda.json')
     require(m['schema']=='unda.v1' and m['units']=='mm' and m['mode']=='capture','Format non pris en charge')

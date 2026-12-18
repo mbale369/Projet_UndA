@@ -6,6 +6,7 @@ import fcntl
 import math
 import os
 import re
+import stat
 import uuid
 
 GCODE_RE = re.compile(r'INFO \[com\.willwinder\.universalgcodesender\.model\.GUIBackend\]: Setting gcode file\. (.+)$')
@@ -41,6 +42,45 @@ def check_closed(lock):
         raise ValueError('UGS est déjà ouvert. Attendre la fin de toute opération, fermer UGS normalement puis réessayer. UndA doit charger le profil avant de démarrer UGS.')
     if os.path.lexists(lock):
         raise ValueError('Verrou UGS détecté dans ~/.ugsplatform/lock. Attendre la fermeture complète. Si le verrou persiste, vérifier les autres sessions. Ne pas supprimer le verrou.')
+
+
+def check_recoverable_lock(lock):
+    """Conservative check based on the original FIKA terminal workflow."""
+    if ugs_process_running():
+        check_closed(lock)
+    try:
+        info = lock.lstat()
+    except FileNotFoundError:
+        return None
+    if (lock.parent.is_symlink() or info.st_uid != os.getuid()
+            or not (stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode))):
+        check_closed(lock)
+    for process in Path('/proc').iterdir():
+        if not process.name.isdigit():
+            continue
+        try:
+            if process.stat().st_uid != os.getuid():
+                continue
+            name = (process/'comm').read_text().strip().lower()
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+        if name.startswith('java') or 'ugs' in name:
+            raise ValueError('Un processus Java ou UGS est actif. Fermer UGS normalement puis réessayer.')
+    return info
+
+
+def archive_stale_lock(lock):
+    before = check_recoverable_lock(lock)
+    if before is None:
+        return None
+    backup = lock.with_name('lock.orphelin_' + uuid.uuid4().hex)
+    now = check_recoverable_lock(lock)
+    if now is None:
+        return None
+    if (before.st_dev, before.st_ino, before.st_ctime_ns) != (now.st_dev, now.st_ino, now.st_ctime_ns):
+        raise ValueError('Le verrou UGS a changé pendant la vérification. Réessayer.')
+    lock.rename(backup)
+    return backup
 
 
 @contextmanager

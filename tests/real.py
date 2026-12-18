@@ -8,8 +8,7 @@ home=Path(tmp.name)
 os.environ.update(HOME=str(home),JAVA_TOOL_OPTIONS='-Duser.home='+str(home))
 from unda import core,bridge,control
 subprocess.run(['cc',str(Path(__file__).with_name('close.c')),'-lX11','-o',home/'close'],check=True)
-for kit in sys.argv[1:]:
-    core.load(Path(kit))
+pins=[core.load(Path(kit))[0] for kit in sys.argv[1:]]
 
 def window():
     tree=subprocess.check_output(['xwininfo','-root','-tree'],text=True)
@@ -21,7 +20,7 @@ for _ in range(300):
 time.sleep(4)
 subprocess.run([home/'close',window()[1]],check=True)
 proc.wait(timeout=60)
-for pin in core.PINS:
+for pin in pins:
     for board in core.describe(core.DATA/'kits'/pin,pin)[1]:
         for face in 'ab':
             folder,raw,s=core.attempt(pin,board,face)

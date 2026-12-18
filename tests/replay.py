@@ -29,6 +29,17 @@ def replay(source):
                 status=bridge.follow(Mock(),folder,raw,s,lambda _:None,threading.Event(),stream)
             print(board,face,status,flush=True)
             assert ('Capture' if core.identity is None else 'Audit') in status
+            if core.identity is not None:
+                report=core.read(next((folder/'mesures').glob('*.json')))['experimental_relief']
+                audit=report['depth_audit']['verification']
+                _compact=core.compact_profile(pin)
+                nominal,ceiling=(_compact[0],_compact[0]+_compact[1]) if _compact else (.08,.14)
+                assert audit['status']=='PASS'
+                assert math.isclose(audit['nominal_depth_mm'],nominal)
+                assert math.isclose(audit['maximum_allowed_depth_mm'],ceiling)
+                assert nominal-.00006<=audit['minimum_programmed_depth_mm']
+                assert audit['maximum_programmed_depth_mm']<=ceiling+.00006
+                assert report['surface_reference']['no_threshold_lowered'] is True
 if __name__=='__main__':
     assert len(sys.argv)>1
     for p in sys.argv[1:]:replay(Path(p))

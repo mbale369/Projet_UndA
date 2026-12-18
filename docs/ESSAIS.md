@@ -1,3 +1,23 @@
+
+# UndA 1.5.1 — 17 décembre 2026
+
+Correction de la revue des relevés en suivi continu (`unda/bridge.py`).
+La condition des résultats `accepted`/`confirmed` était inversée : un relevé
+propre levait `KeyError('accepted')` avant la génération du dossier adaptatif,
+et un relevé suspect atteignait quand même le calcul. Le message de refus
+utilisait aussi `tr` sans import local. Les branches sont rétablies et
+couvertes par `tests/test_scan_outcome.py`. 67 tests OK. Aucun changement de
+formule, de kit ni de seuil de qualité.
+
+# UndA 1.5.0 — 17 décembre 2026
+
+Reconnaissance des kits compacts **0,12–0,24 mm** (empreintes V2/V3), en plus
+des lots R4, 0,10–0,18 et 0,12–0,18 conservés. Le moteur local embarque la
+compensation d'enfoncement bornée sous la médiane des résidus lissés et le
+plafond explicite 0,24 mm. Les profils sans les nouveaux champs gardent leur
+comportement antérieur. Les tests hors machine couvrent les huit faces des deux
+kits 0,12–0,24 et les plafonds 0,240 / 0,24010. Aucun essai matériel.
+
 # UndA 1.1.2 — mode clair
 
 Le fond du panneau Connexion restait sombre sous Yaru-dark avec le mode clair

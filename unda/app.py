@@ -29,10 +29,17 @@ button:focus {border-color:#c4dfff;}
 button:disabled {opacity:.52;}
 #action {background:linear-gradient(#bcd9ff,#83b5fa);border:1px solid #c4dfff;}
 #action label {color:#101011;font-weight:bold;}
+#action:hover {background:linear-gradient(#cfe4ff,#93c0ff);}
+#action:focus {border-color:#ffe4b5;box-shadow:0 0 0 2px #d8a45d;}
 #drop {background:rgba(100,156,240,.06);border:1px dashed #719bd4;padding:11px;}
 #drop:hover {background:rgba(100,156,240,.16);}
+#drop:focus {border-color:#c4dfff;box-shadow:0 0 0 2px #d8a45d;}
+#status {color:#c4dfff;}
+#port_note {color:#adb8c1;}
 menu, menuitem, list, row, treeview, entry {background:#25272a;color:#f2f5f7;}
 menuitem:hover,row:selected {background:#435671;}
+scrollbar slider {background:#3a3f47;border-radius:6px;}
+scrollbar slider:hover {background:#5a6470;}
 """
 def box(horizontal=False,gap=12):
     return Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL if horizontal else Gtk.Orientation.VERTICAL,spacing=gap)
@@ -135,9 +142,13 @@ class App(Gtk.Window):
         self.controls.add(self.frame)
         self.action=button(tr('Préparer UGS'),self.prepare,'action')
         self.controls.add(self.action)
-        self.status=label(tr('Kits FIKA V2 et V3 R4 ou format UndA v1. Les données restent sur ce poste.'))
+        self.status=label(tr('Kits FIKA V2 et V3 R4 ou compacts 0,10–0,18 / 0,12–0,18 / 0,12–0,24, et format UndA v1.'))
+        self.status.set_name('status')
+        self.status.set_selectable(True)
         outer.add(self.status)
         self.port_note=label()
+        self.port_note.set_name('port_note')
+        self.port_note.set_selectable(True)
         outer.add(self.port_note)
         self.port_busy=False
         if prefs.invalid:self.status.set_text(tr('Réglages invalides, valeurs par défaut utilisées.'))
@@ -147,6 +158,9 @@ class App(Gtk.Window):
         self.results=button(tr('Ouvrir les résultats'),self.open_results)
         self.results.set_no_show_all(True)
         outer.add(self.results)
+        self.archive_result=button(tr('Fin de gravure · archiver'),self.archive_workflow_result)
+        self.archive_result.set_no_show_all(True)
+        outer.add(self.archive_result)
         self.warning=label(tr('Palpage et usinage manuels dans UGS. Avant un fichier déjà corrigé, effacer la carte de hauteur et désactiver Apply.'),'warning')
         outer.add(self.warning)
         outer.reorder_child(self.warning,2)
@@ -402,6 +416,7 @@ class App(Gtk.Window):
         self.folder=None
         self.controls.hide()
         self.results.hide()
+        self.archive_result.hide()
         self.kit.set_text(tr('01   /   IMPORT LOCAL'))
         self.drop.set_label(tr('Déposer un ZIP ici ou cliquer pour ouvrir'))
         self.draw()
@@ -418,6 +433,7 @@ class App(Gtk.Window):
             self.controls.set_no_show_all(False)
             self.controls.show_all()
             self.results.hide()
+            self.archive_result.hide()
             self.refresh()
         self.task(lambda:core.load(path,self.stop.is_set),loaded,tr('Import et vérification…'))
 
@@ -455,12 +471,13 @@ class App(Gtk.Window):
         self.action.set_sensitive(ok)
         self.status.set_text(tr('Vérifier la carte et la face. UGS doit être fermé.') if ok else tr('Aperçu uniquement · empreinte de confiance manquante.'))
         self.results.hide()
+        self.archive_result.hide()
 
     def prepare(self):
         settings_for_face=self.selection()[1]
         def inspect_launch():
             try:
-                bridge.preflight(settings_for_face)
+                bridge.preflight(settings_for_face,recover=True)
             except (ValueError,OSError,KeyError,TypeError) as exc:
                 return None,str(exc)
             return ports.inspect(prefs.current['port']),None
@@ -502,21 +519,69 @@ class App(Gtk.Window):
             self.status.set_text(tr('Préparation bloquée · batterie faible'))
             return
         self.results.hide()
+        self.archive_result.hide()
         self.folder=None
         def notify(text):
             GLib.idle_add(self.status.set_text,tr(text))
+        def show_folder(folder):
+            self.folder=folder
+            self.results.set_label(tr('Ouvrir la session'))
+            self.results.show()
         def done(result):
             self.folder,status,ok=result
-            self.status.set_text(tr(status)+tr(' · Retour enregistré localement.'))
+            text=tr(status)+tr(' · Retour enregistré localement.')
+            low=status.lower()
+            if not ok and any(word in low for word in ('qualite','qualité','points suspects','refus')):
+                text+=tr(' · Aucun G-code généré : relevé refusé par le contrôle qualité.')
+            self.status.set_text(text)
             self.results.set_label(tr('Ouvrir les résultats') if ok else tr('Ouvrir la session'))
             self.results.show()
+            self.archive_result.set_visible(ok and (self.folder/'publication.json').is_file())
             if not ok and not self.stop.is_set():
                 self.question(tr('Session UGS interrompue'),tr(status))
-        self.task(lambda:session.execute(self.pin,board,face,notify,self.stop,controls),done,tr('Préparation du profil et du journal…'))
+        self.task(lambda:session.execute(self.pin,board,face,notify,self.stop,controls,
+            lambda folder:GLib.idle_add(show_folder,folder)),done,tr('Préparation du profil et du journal…'))
+
+    def archive_workflow_result(self):
+        if not self.ask(tr('Confirmer que la gravure est terminée et archiver la correction de cette session ?')):
+            return
+        from . import results
+        folder=self.folder
+        try:
+            path=Path(core.read(folder/'publication.json')['path'])
+            results.archive_current(path.parent,folder.name)
+            self.archive_result.hide()
+            self.status.set_text(tr('Correction archivée.'))
+        except (OSError,ValueError,KeyError) as exc:
+            self.question(tr('Action refusée'),tr(str(exc)))
 
     def open_results(self):
-        target=next(self.folder.rglob('*_GRAVURE_ADAPTATIVE_*_REPORT.json'),None) if core.read(self.folder/'etat.json')['ok'] else None
-        reveal(target.parent if target else self.folder)
+        if not self.folder or not self.folder.is_dir():
+            return
+        try:
+            ok=core.read(self.folder/'etat.json').get('ok')
+        except (OSError,ValueError,KeyError,TypeError):
+            ok=False
+        target=next(self.folder.rglob('*_GRAVURE_ADAPTATIVE_*_REPORT.json'),None) if ok else None
+        try:
+            publication=self.folder/'publication.json'
+            if ok and publication.is_file():
+                info=core.read(publication)
+                archive=info.get('archive')
+                path=Path(archive or info.get('destination') or info['path'])
+                marker=path/'unda-publication.json'
+                if marker.is_file() and core.read(marker).get('session')==self.folder.name:
+                    reveal(path)
+                    return
+            session_result=self.folder/'session-result.json'
+            if ok and session_result.is_file():
+                path=Path(core.read(session_result)['path'])
+                if path.is_dir():
+                    reveal(path)
+                    return
+            reveal(target.parent if target else self.folder)
+        except (OSError,GLib.Error):
+            self.status.set_text(tr('Ouverture du dossier refusée'))
 
     def sessions(self):
         d=Gtk.Dialog(title=tr('Sessions locales'),transient_for=self,modal=True)

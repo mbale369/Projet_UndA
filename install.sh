@@ -11,14 +11,15 @@ gi.require_version('Gtk','3.0')
 from gi.repository import Gtk,GdkPixbuf
 if not any(f.get_name()=='svg' for f in GdkPixbuf.Pixbuf.get_formats()): raise SystemExit('Lecteur SVG manquant')
 PY
-dest="$HOME/.local/lib/unda/1.3.1"
+version=$(/usr/bin/python3 -IB -c 'import runpy; print(runpy.run_path("unda/__init__.py")["__version__"])')
+dest="$HOME/.local/lib/unda/$version"
 bin="$HOME/.local/bin/unda"
 entry="$HOME/.local/share/applications/unda.desktop"
 # GNOME may keep the original versioned Exec in its running application grid.
 # Only redirect unmodified, inactive launchers. Never alter the active target.
 redirect_legacy() {
   current=$(readlink -f "$bin")
-  for version in 1.0.0 1.1.0 1.1.1 1.1.2 1.2.0 1.2.1 1.3.0; do
+  for version in 1.0.0 1.1.0 1.1.1 1.1.2 1.2.0 1.2.1 1.3.0 1.3.1 1.3.2 1.3.3 1.3.4 1.3.5 1.3.6 1.3.7 1.3.8 1.3.8-controle-palpage 1.3.9-palpage-local 1.4.0 1.4.1 1.4.2 1.5.0; do
     folder="$HOME/.local/lib/unda/$version"
     legacy="$folder/UndA"
     [ ! -L "$folder" ] && [ -f "$legacy" ] && [ ! -L "$legacy" ] || continue
@@ -43,7 +44,7 @@ fi
 upgrade=no
 if [ "${1:-}" = --upgrade ]; then
   case "$(readlink "$bin")" in
-    "$HOME/.local/lib/unda/1.0.0/UndA"|"$HOME/.local/lib/unda/1.1.0/UndA"|"$HOME/.local/lib/unda/1.1.1/UndA"|"$HOME/.local/lib/unda/1.1.2/UndA"|"$HOME/.local/lib/unda/1.2.0/UndA"|"$HOME/.local/lib/unda/1.2.1/UndA"|"$HOME/.local/lib/unda/1.3.0/UndA")
+    "$HOME/.local/lib/unda/1.0.0/UndA"|"$HOME/.local/lib/unda/1.1.0/UndA"|"$HOME/.local/lib/unda/1.1.1/UndA"|"$HOME/.local/lib/unda/1.1.2/UndA"|"$HOME/.local/lib/unda/1.2.0/UndA"|"$HOME/.local/lib/unda/1.2.1/UndA"|"$HOME/.local/lib/unda/1.3.0/UndA"|"$HOME/.local/lib/unda/1.3.1/UndA"|"$HOME/.local/lib/unda/1.3.2/UndA"|"$HOME/.local/lib/unda/1.3.3/UndA"|"$HOME/.local/lib/unda/1.3.4/UndA"|"$HOME/.local/lib/unda/1.3.5/UndA"|"$HOME/.local/lib/unda/1.3.6/UndA"|"$HOME/.local/lib/unda/1.3.7/UndA"|"$HOME/.local/lib/unda/1.3.8/UndA"|"$HOME/.local/lib/unda/1.3.8-controle-palpage/UndA"|"$HOME/.local/lib/unda/1.3.9-palpage-local/UndA"|"$HOME/.local/lib/unda/1.4.0/UndA"|"$HOME/.local/lib/unda/1.4.1/UndA"|"$HOME/.local/lib/unda/1.4.2/UndA"|"$HOME/.local/lib/unda/1.5.0/UndA")
       old=$(dirname "$(readlink "$bin")");;
     *) echo "Lanceur non reconnu"; exit 1;;
   esac

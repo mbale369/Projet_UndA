@@ -42,7 +42,8 @@ public class UndaLink {
                     String reply;
                     try { reply=link.tick(request); }
                     catch(Exception ex){link.stage="FAULT";reply="FAULT";}
-                    output.println(reply);
+                    String finished=link.finished.getAndSet(null);
+                    output.println(finished==null ? reply : reply+"\t"+finished);
                     if(output.checkError())return;
                 }
             }catch(Exception ignored){/* UndA treats closed links as unavailable. */}
@@ -53,6 +54,9 @@ public class UndaLink {
 
     final Object api;
     Object controller, previous, listener;
+    final java.util.concurrent.atomic.AtomicReference<String> finished=new java.util.concurrent.atomic.AtomicReference<>();
+    String runningFile, completedFile;
+    boolean observedRun;
     final AtomicLong generation=new AtomicLong();
     long epoch, last, deadline;
     Object file, machine, work;
@@ -63,6 +67,38 @@ public class UndaLink {
     void bind(Object c) throws Exception {
         Class<?> type=c.getClass().getClassLoader().loadClass(BASE+"listeners.ControllerListener");
         listener=Proxy.newProxyInstance(type.getClassLoader(),new Class[]{type},(proxy,m,args)->{
+            synchronized(this){
+                switch(m.getName()){
+                    case "streamStarted":
+                        Object selected=get(api,"getGcodeFile");
+                        runningFile=selected==null?null:selected.toString();
+                        completedFile=null;
+                        observedRun=false;
+                        break;
+                    case "commandComplete":
+                        if(Boolean.TRUE.equals(get(args[0],"isError")))runningFile=null;
+                        break;
+                    case "streamCanceled":case "receivedAlarm":
+                        runningFile=null; completedFile=null;
+                        break;
+                    case "streamComplete":
+                        completedFile=observedRun?runningFile:null;
+                        runningFile=null;
+                        break;
+                    case "statusStringListener":
+                        String state=get(args[0],"getState").toString();
+                        if("RUN".equals(state) && runningFile!=null)observedRun=true;
+                        if("ALARM".equals(state) || "DISCONNECTED".equals(state)){
+                            runningFile=null; completedFile=null;
+                        }
+                        if("IDLE".equals(state) && completedFile!=null){
+                            if(completedFile.equals(String.valueOf(get(api,"getGcodeFile"))))
+                                finished.set(Base64.getEncoder().encodeToString(
+                                    completedFile.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+                            completedFile=null;
+                        }
+                }
+            }
             switch(m.getName()){
                 case "equals":return proxy==args[0];
                 case "hashCode":return System.identityHashCode(proxy);
@@ -75,6 +111,7 @@ public class UndaLink {
         });
         c.getClass().getMethod("addListener",type).invoke(c,listener);
         controller=c;
+        synchronized(this){runningFile=null; completedFile=null;}
         previous=null;
         fresh=false;
     }
@@ -96,6 +133,7 @@ public class UndaLink {
     String tick(String request) throws Exception {
         Object c=get(api,"getController");
         if(c==null || !Boolean.TRUE.equals(get(api,"isConnected"))){
+            synchronized(this){runningFile=null; completedFile=null;}
             if(!stage.equals("IDLE"))return fault();
             return "OFFLINE";
         }

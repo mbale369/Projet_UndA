@@ -46,6 +46,9 @@ checkbutton check {background:#e7e9e6; border:1px solid #546873; color:#17242c;}
 checkbutton check:checked,selection {background:#214d6c; color:#f4f6f4;}
 #drop {background:#d1dee3; border:1px dashed #3d5d6c;}
 #drop:hover {background:#c2d5dd;}
+#drop:focus {border-color:#174d72; box-shadow:0 0 0 2px #a86d25;}
+#status {color:#183951;}
+#port_note {color:#273b46;}
 #action {background:#224b69; border-color:#173c56;}
 #action:hover {background:#173b57;}
 #action:active {background:#122f46;}

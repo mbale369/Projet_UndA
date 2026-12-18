@@ -24,3 +24,31 @@ class Startup(unittest.TestCase):
             self.assertTrue(reason)
             self.assertNotIn('private',reason)
         self.assertIsNone(bridge.startup_reason('warning'))
+
+    def test_recovery_preserves_lock(self):
+        from unda import ugs
+        with tempfile.TemporaryDirectory() as directory:
+            lock = Path(directory)/'lock'
+            lock.symlink_to('missing')
+            with patch.object(ugs,'check_recoverable_lock',side_effect=lambda path:path.lstat()):
+                backup = ugs.archive_stale_lock(lock)
+            self.assertFalse(lock.is_symlink())
+            self.assertEqual(backup.readlink(),Path('missing'))
+
+    def test_recovery_refuses_active_process(self):
+        from unda import ugs
+        with tempfile.TemporaryDirectory() as directory:
+            lock = Path(directory)/'lock'
+            lock.write_text('lock')
+            with patch.object(ugs,'ugs_process_running',return_value=True):
+                with self.assertRaisesRegex(ValueError,'déjà ouvert'):
+                    ugs.archive_stale_lock(lock)
+            self.assertEqual(lock.read_text(),'lock')
+
+    def test_mixed_installation_reports_readable_error(self):
+        with patch.object(bridge.start,'archive_stale_lock',None):
+            with self.assertRaisesRegex(ValueError,'incomplète'):
+                bridge.check_installation()
+            with self.assertRaisesRegex(ValueError,'incomplète'):
+                bridge.preflight({})
+        bridge.check_installation()

@@ -1,4 +1,7 @@
 """One private connection per UGS launch. Commands expire and are never replayed."""
+import base64
+from pathlib import Path
+from uuid import uuid4
 import socket, tempfile, threading, time, subprocess
 from . import core, power
 
@@ -46,7 +49,7 @@ class Link:
                 return 'PAUSE '+self.snapshot.split()[1]
             return 'STATE'
 
-    def start(self,binary,raw,folder):
+    def start(self,binary,raw,folder,controls=True):
         tmp=tempfile.TemporaryDirectory(prefix='unda-',dir='/tmp')
         server=socket.socket(socket.AF_UNIX)
         path=tmp.name+'/ugs'
@@ -67,10 +70,10 @@ class Link:
             self.status='START'
             self.snapshot=''
             self.automatic=power.LowBattery()
-        threading.Thread(target=self.monitor,args=(proc,server,tmp,folder),daemon=True).start()
+        threading.Thread(target=self.monitor,args=(proc,server,tmp,folder,controls),daemon=True).start()
         return proc
 
-    def monitor(self,proc,server,tmp,folder):
+    def monitor(self,proc,server,tmp,folder,controls=True):
         previous=''
         pause=None
         try:
@@ -80,13 +83,17 @@ class Link:
                     conn.settimeout(70)
                     while self.owner is proc and proc.poll() is None:
                         supply=power.inspect()
-                        cmd=self.command(supply)
+                        cmd=self.command(supply) if controls else "STATE"
                         conn.sendall((cmd+'\n').encode())
-                        answer=stream.readline(1024)
+                        answer=stream.readline(8192)
                         if not answer.endswith(b'\n'):break
                         conn.settimeout(2)
                         reply=answer.decode().strip()
-                        status=reply.split()[0]
+                        reply,_,event=reply.partition('\t')
+                        if event:
+                            filename=base64.b64decode(event,validate=True).decode()
+                            core.save(folder/f'fin-ugs-{uuid4().hex}.json',dict(path=filename))
+                        status=reply.split()[0] if controls else 'OBSERVE'
                         # Never delay spindle stop for disk I/O. Play requires durable confirmation.
                         if status=='STOPPING' and previous!='STOPPING':
                             pause=dict(utc=time.time(),power=vars(supply))
@@ -116,7 +123,7 @@ class Link:
 link=Link()
 
 LABELS={
-    'OFF':'Pilotage inactif','START':'Connexion à UGS…','OFFLINE':'UGS hors connexion',
+    'OBSERVE':'Surveillance UGS active','OFF':'Pilotage inactif','START':'Connexion à UGS…','OFFLINE':'UGS hors connexion',
     'IDLE':'En attente de coupe','RUN':'Coupe en cours','STOPPING':'Arrêt des axes…',
     'SPINDLE':'Arrêt de la broche…','HELD':'Pause confirmée par GRBL',
     'WAIT':'Demande en cours…','RESUMING':'Reprise en cours…','STALE':'État non confirmé',

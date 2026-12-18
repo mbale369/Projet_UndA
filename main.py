@@ -14,9 +14,13 @@ def main():
         print('USB',ports.inspect(preferences.current['port']))
         print('UI',preferences.language(),preferences.current['theme'])
         try:
+            bridge.check_installation()
+            print(tr('Installation UndA')+' · OK')
+        except ValueError as e: print(tr(str(e)))
+        try:
             bridge.start.check_closed(bridge.LOCK)
             print('UGS · OK')
-        except ValueError as e: print(tr(str(e)))
+        except (ValueError,AttributeError) as e: print(tr(str(e)))
         try: print('UGS 2.1.27',bridge.launcher())
         except ValueError as e: print(tr(str(e)))
         print(tr('Préférences et journal présents'),bridge.CONFIG.is_file() and bridge.LOG.is_file())
@@ -30,6 +34,11 @@ def main():
         try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         except BlockingIOError:
             Gtk.MessageDialog(text=tr('UndA est déjà ouvert.'),buttons=Gtk.ButtonsType.OK).run()
+            return
+        try:
+            bridge.check_installation()
+        except ValueError as e:
+            Gtk.MessageDialog(text=tr(str(e)),buttons=Gtk.ButtonsType.OK).run()
             return
         app=App()
         if len(sys.argv)==2:app.import_file(Path(sys.argv[1]).absolute())

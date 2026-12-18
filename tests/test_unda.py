@@ -133,6 +133,24 @@ class Cases(unittest.TestCase):
         obj['autoLevelSettings']['touchPlateThickness']=2
         core.save(self.config,obj)
         with self.assertRaises(ValueError):bridge.preflight(self.s)
+
+    def test_legacy_zero_height_profile(self):
+        obj=core.read(self.config)
+        obj['autoLevelSettings']['autoLevelProbeZeroHeight']=0.0
+        core.save(self.config,obj)
+        before=core.digest(self.config)
+        _,_,conf=bridge.preflight(self.s)
+        self.assertNotIn('autoLevelProbeZeroHeight',conf['autoLevelSettings'])
+        self.assertEqual(conf['autoLevelSettings']['touchPlateThickness'],0.0)
+        self.assertEqual(conf['untouched'],42)
+        self.assertEqual(core.digest(self.config),before)
+
+    def test_legacy_nonzero_height_refused(self):
+        obj=core.read(self.config)
+        obj['autoLevelSettings']['autoLevelProbeZeroHeight']=1.0
+        core.save(self.config,obj)
+        with self.assertRaisesRegex(ValueError,'Sonde sur outil'):
+            bridge.preflight(self.s)
     def test_missing_profile(self):
         core.save(self.config,{})
         with self.assertRaisesRegex(ValueError,'AutoLevel incomplet'):

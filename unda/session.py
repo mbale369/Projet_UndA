@@ -14,8 +14,8 @@ def archive(folder):
         with zipfile.ZipFile(part,'x',compression=zipfile.ZIP_DEFLATED) as z:
             for p in sorted(folder.rglob('*')):
                 rel=p.relative_to(folder)
-                if not (str(rel) in ('session.json','etat.json','suivi.log') or rel.parts[0]=='mesures'
-                        or 'GRAVURE_ADAPTATIVE' in rel.parts or '_CONTOUR_SURFACE_CONTROLE_OPERATEUR.' in p.name):
+                if not (str(rel) in ('session.json','etat.json','suivi.log','palpage-source.json','publication.json','session-result.json') or rel.parts[0] in ('mesures','mesures-locales')
+                        or p.name.startswith(('traite-fin-ugs-','publication-','palpage-incomplet-','palpage-controle-')) or 'GRAVURE_ADAPTATIVE' in rel.parts or '_CONTOUR_SURFACE_CONTROLE_OPERATEUR.' in p.name):
                     continue
                 core.require(not p.is_symlink() and p.resolve().is_relative_to(folder.resolve()),'Lien refusé')
                 if not p.is_file():
@@ -38,10 +38,14 @@ def archive(folder):
         core.require(core.digest(dest)==digest,'Retour illisible')
     return dest
 
-def execute(pin,board,face,notify,stop,controls=False):
+def execute(pin,board,face,notify,stop,controls=False,ready=lambda folder:None,workflow_board=None):
     folder,raw,s=core.attempt(pin,board,face)
+    if workflow_board:
+        info=core.read(folder/'session.json')
+        core.save(folder/'session.json',dict(info,workflow_board=str(workflow_board)))
     state=folder/'etat.json'
     core.save(state,{'phase':'Préparation en cours','ok':False})
+    ready(folder)
     try:
         status=bridge.run(folder,raw,s,notify,stop,controls)
         ok=True

@@ -1,6 +1,32 @@
-# UndA 1.3.1 sur Lubuntu
+# UndA 1.5.1 sur Lubuntu
 
 Copier le ZIP sur le PC. Les commandes ci-dessous supposent un terminal ouvert dans son dossier. Utiliser le compte habituel. Débrancher la machine pour toute l’installation et les essais. Fermer UndA et Universal Gcode Sender (UGS), le logiciel qui pilote la machine.
+
+## Mise à jour rapide (PC déjà équipé)
+
+Depuis le dossier qui contient le ZIP, machine débranchée, UndA et UGS fermés :
+
+```sh
+nom=UndA-1.5.1-Lubuntu-FIKA
+dossier=$(mktemp -d "$HOME/UndA-install.XXXXXX") &&
+unzip -q "$nom.zip" -d "$dossier" &&
+cd "$dossier/$nom" &&
+sha256sum -c --quiet SHA256SUMS &&
+sh install.sh --upgrade
+```
+
+Pour la version publique, remplacer la première ligne par `nom=UndA-1.5.1-Lubuntu`.
+
+Si `--upgrade` refuse l’installation (lanceur modifié ou dossier mélangé), mettre les deux lanceurs de côté puis installer proprement. Ne pas supprimer les anciens dossiers de version.
+
+```sh
+mv ~/.local/bin/unda ~/.local/bin/unda.ancien
+mv ~/.local/share/applications/unda.desktop ~/.local/share/applications/unda.desktop.ancien
+sh install.sh
+~/.local/bin/unda --doctor
+```
+
+Si le menu du bureau garde l’ancienne entrée, lancer une fois `sh install.sh --repair-launchers`. Le diagnostic doit afficher `UndA 1.5.1` et `UndA installation · OK`.
 
 ## 1. Préparer le poste
 
@@ -24,13 +50,13 @@ sudo apt install python3 python3-gi gir1.2-gtk-3.0 librsvg2-common unzip openssl
 Comparer la première empreinte avec celle du PC de départ, obtenue par un canal fiable. En cas de différence ou d’erreur, arrêter. Le contrôle interne détecte une copie défectueuse, il ne garantit pas l’origine du ZIP.
 
 ```sh
-sha256sum UndA-1.3.1-Lubuntu-FIKA.zip
+sha256sum UndA-1.5.1-Lubuntu-FIKA.zip
 ```
 
 Dans le même terminal, sans réutiliser un ancien dossier, lancer les commandes suivantes. Pour la version publique, retirer `-FIKA` du nom et de la variable. Elle ne contient pas le moteur FIKA.
 
 ```sh
-nom=UndA-1.3.1-Lubuntu-FIKA
+nom=UndA-1.5.1-Lubuntu-FIKA
 dossier=$(mktemp -d "$HOME/UndA-install.XXXXXX") &&
 unzip -q "$nom.zip" -d "$dossier" &&
 cd "$dossier/$nom" &&
@@ -66,7 +92,7 @@ Si le diagnostic indique déjà UGS 2.1.27 et la présence du profil et du journ
 "$HOME/Applications/UGS/ugsplatform-linux-x64/bin/ugsplatform"
 ```
 
-Fermer ensuite UGS normalement avant de préparer une face. Si le programme est déjà ouvert, UndA ne peut pas modifier le profil en cours. Ne jamais supprimer le verrou à la main. Si le lancement seul échoue, conserver le message du terminal. Si UGS est ailleurs, sélectionner son fichier `bin/ugsplatform` dans les réglages.
+Fermer ensuite UGS normalement avant de préparer une face. Si le programme est déjà ouvert, UndA ne peut pas modifier le profil en cours. À la préparation, UndA archive un verrou résiduel du compte dans ~/.ugsplatform après contrôle des processus. Si un processus Java ou UGS est actif, la préparation reste bloquée. Si le lancement seul échoue, conserver le message du terminal. Si UGS est ailleurs, sélectionner son fichier `bin/ugsplatform` dans les réglages.
 
 ## 4. Installer UndA
 
@@ -76,7 +102,7 @@ Choisir une seule commande, toujours depuis le dossier extrait. Pour une premiè
 sh install.sh
 ```
 
-Pour mettre à jour une installation standard 1.0.0, 1.1.0, 1.1.1, 1.1.2, 1.2.0, 1.2.1 ou 1.3.0, exécuter
+Pour mettre à jour une installation standard 1.0.0 à 1.5.0, exécuter
 
 ```sh
 sh install.sh --upgrade
@@ -89,7 +115,7 @@ Si le programme refuse une installation personnalisée, conserver les fichiers e
 "$HOME/.local/bin/unda"
 ```
 
-Vérifier la version 1.3.1, le chemin UGS et la présence du profil et du journal. Un port absent est attendu pendant le test hors machine. Les données restent dans `~/.local/share/unda`. Les kits des circuits sont séparés du logiciel.
+Vérifier la version 1.5.1, le chemin UGS et la présence du profil et du journal. Un port absent est attendu pendant le test hors machine. Les données restent dans `~/.local/share/unda`. Les kits des circuits sont séparés du logiciel. Si le diagnostic affiche une installation incomplète ou mélangée, ne pas copier des fichiers isolés d’une version à l’autre : réinstaller depuis un ZIP complet et vérifié.
 
 ## 5. Vérifier les fonctions disponibles
 
@@ -109,3 +135,25 @@ Vérifier la version 1.3.1, le chemin UGS et la présence du profil et du journa
 - Après perte de liaison, redémarrage, défaut ou coupure, aucune reprise depuis le disque. Les fichiers ugs-*.json dans la session conservent les états observés pour diagnostic seulement. La fermeture d’UndA ne provoque pas d’arrêt.
 
 Références du contrôleur [commandes GRBL 1.1](https://github.com/gnea/grbl/wiki/Grbl-v1.1-Commands) et [états GRBL 1.1](https://github.com/gnea/grbl/wiki/Grbl-v1.1-Interface).
+
+## Fichiers du workflow et relevé
+
+Après avoir lancé UGS depuis UndA, ouvrir les parcours depuis le dossier de la session UndA. Les étapes 00 à 10 organisent le travail de l’opérateur. Le suivi attend le fichier cuivre RAW de la carte sélectionnée, dans 02 pour A ou 04 pour B. La grille peut être commune aux deux faces. Chaque face exige son propre relevé. Le calcul est associé au fichier confirmé par UGS et se termine après le relevé. Pour une nouvelle tentative, préparer une nouvelle session. Les relevés partiels conservés à des fins de diagnostic ne servent pas à la correction.
+
+## Détecter la face dans UGS
+
+Ouvrir dans UGS le RAW cuivre du workflow FIKA que tu utilises, dans 02 pour la face A ou 04 pour la face B. UndA compare le parcours et le profil au kit avant de publier dans GRAVURE_ADAPTATIVE à côté de ce RAW. Si tu ouvres le RAW depuis le dossier de session UndA, les résultats restent dans cette session. Tu peux passer d’une face à l’autre dans UGS. Si tu changes de carte, vérifier que la grille affichée dans UGS convient à la nouvelle carte avant le palpage. UndA contrôle la grille avant de calculer.
+
+Le contrôle de qualité n’est pas abaissé. Un relevé complet refusé est désormais conservé avec sa carte brute, sa carte de référence prudente et son JSON de contrôle. Un pic bas isolé peut être relevé dans la carte de référence par prédiction sur ses huit voisins, sans modifier la carte brute et sans jamais augmenter la profondeur sous la surface mesurée. Les pics hauts, les défauts de grille et les écarts multiples restent bloquants. La référence prudente est copiée avec le rapport et signalée dans le statut. Un relevé refusé affiche explicitement qu’aucun G-code n’a été généré. La confirmation demande toujours deux relevés propres concordants ; un seul relevé suspect peut les séparer dans une fenêtre de trois. Si le RAW ouvert dans UGS n’appartient pas au kit importé, UndA le signale au lieu de rester silencieux.
+
+Après la fin confirmée d’une gravure du parcours publié, UndA range les résultats dans archives/GRAVURE_ADAPTATIVE de la face. La publication et l’archivage sont inscrits dans les JSON de publication et dans le marqueur de la correction archivée. Les ZIP de retour se trouvent dans ~/.local/share/unda/retours et contiennent aussi les relevés complets refusés.
+
+## Relevé local du Bus Reader V3, face A
+
+Garder UndA en suivi avec le RAW de la face A reconnu. Dans AutoLevel, saisir la fenêtre locale à la place des bornes XY habituelles. X de 96 à 102, Y de −52 à −44, pas de 2 mm. Vérifier la zone et les dégagements dans le même repère avant de lancer le palpage. Ce relevé comporte 20 points. Conserver les réglages Z validés et le montage. Garder Apply to G-code décoché.
+
+À la fin, le message « Palpage local enregistré » confirme la copie des mesures. Le rapport et le fichier XYZ se trouvent dans `mesures-locales/` du retour ZIP, sous `~/.local/share/unda/retours`. La grille locale sert à examiner la zone près du support. Elle ne produit pas de G-code. Le calcul habituel exige toujours la grille complète et ses audits. Pour revenir au scan complet, restaurer le profil de la face.
+
+## Kits compacts FIKA V2 et V3
+
+Importer directement les ZIP CNC compacts 010_CAP018 (0,10 mm nominal, .08 mm d’ajout, plafond 0,18 mm) ou 012_CAP018 (0,12 mm nominal, 0,06 mm d’ajout, plafond 0,18 mm) ou 012_CAP024 (0,12 mm nominal, 0,12 mm d’ajout avec compensation d’enfoncement bornée, plafond 0,24 mm). L’édition FIKA d’UndA affiche le couple reconnu à côté de la révision et vérifie les empreintes et le profil. Les kits R4 reconnus conservent 0,08 à 0,14 mm. Chaque face demande son propre relevé. Les kits compacts gardent le statut essai avec contrôle opérateur. Le lot 012_CAP024 (0,12 mm nominal, plafond 0,24 mm avec compensation d’enfoncement bornée) est la révision courante pour l’essai à 0,12 mm nominal ; le lot 012_CAP018 reste reconnu et conservé.

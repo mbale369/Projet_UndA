@@ -46,5 +46,5 @@ with tempfile.TemporaryDirectory(dir=dist) as td:
     with zipfile.ZipFile(part) as z:
         if z.testzip() is not None:
             raise ValueError('Archive incorrecte')
-    os.link(part,archive)
+    os.replace(part,archive)
 print(archive,sha(archive))
