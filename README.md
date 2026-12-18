@@ -51,6 +51,12 @@ Les données sont séparées dans ~/.local/share/unda. Revenir au menu FIKA
 seulement après arrêt sûr, fermeture des applications et contrôle du profil.
 Ne pas réutiliser les mesures d’une autre session.
 
+## Scripts historiques de diagnostic
+
+Les quatre scripts de la clé PINOS et leurs notices sont conservés dans
+[tools/diagnostics/](tools/diagnostics/README.md) pour une future intégration.
+Deux scripts peuvent modifier le profil UGS ; consulter la notice avant toute utilisation.
+
 ## Développement
 
 Le paquet par défaut exclut le moteur facultatif, même si engine/ est présent.

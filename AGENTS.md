@@ -19,6 +19,7 @@ inconnues en mode actif. Aucun envoi externe ni dépendance installée implicite
 
 - unda/ : import, contrôles, sessions, interface et intégration UGS.
 - tests/ : scénarios isolés, sans matériel. docs/ : guide et plan.
+- tools/diagnostics/ : scripts historiques PINOS et notices de référence ; ne pas exécuter sur un profil réel sans validation.
 - prepare.py : assemble le module facultatif engine/ hors Git depuis les sources FIKA de confiance.
 - dist/ : paquets locaux hors Git. install.sh : installation par utilisateur.
 - Lancer ./UndA ou ./UndA --doctor. Tests avec /usr/bin/python3 -B -m unittest discover -s tests.
