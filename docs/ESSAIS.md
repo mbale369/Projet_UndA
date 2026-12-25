@@ -1,3 +1,9 @@
+# UndA 1.7.1 — 25 décembre 2026, découpe des plaques de 2 mm
+
+Reconnaît le lot 13 dont l'étape 09 descend à 2,0 mm : contour en huit passes de 0,25 mm (avant 2,3 mm), ponts à 1,5 puis 2,0 mm (avant 1,5 mm). Trajets XY, avances, cuivre et perçages identiques. L'ancien lot 13 reste reconnu avec son contour à 2,3 mm. Le contour corrigé par le palpage de la face B est vérifié contre la profondeur déclarée par le kit.
+
+Limite : aucune marge sous une plaque de 2 mm. Plus épaisse, ou zéro trop haut, elle reste attachée. Au second tour des ponts, la carte peut se libérer. Aucun essai avec UGS ouvert ni avec la CNC.
+
 # UndA 1.7.0 — 25 décembre 2026, audit de sécurité
 
 Attaques menées dans un compte temporaire, avec un faux UGS. Aucune machine ni aucun port utilisés.

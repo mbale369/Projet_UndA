@@ -83,6 +83,15 @@ LOTS = (
         spindle=180, context=dict(BOSS['context'], formula_revision='V2_BOW_015_CAP041',
                                   lateral_passes=2, isolation_width_mm=.2625),
         adaptive=dict(BOSS['adaptive'], bow_floor_mm=.10, bow_full_mm=.20)),
+    # Même lot 13, étape 09 à 2,0 mm pour les plaques de 2 mm.
+    Lot('COMPACT_015_CAP041_BOMBE_S180_2PASSES_DECOUPE_2MM',
+        '0,15–0,41 plaque bombée · S180 · 2 passes · découpe 2 mm', 0.15, 0.26,
+        '711eeac8b406a0846925ab09dad523f38301e9309b0e57376edc7f423f742127',
+        'ac9a31a84f66b09ce2c1371815cd497c99a87c6c2cfb4e39a882fd192c06a8a0',
+        spindle=180, context=dict(BOSS['context'], formula_revision='V2_BOW_015_CAP041',
+                                  lateral_passes=2, isolation_width_mm=.2625,
+                                  outline_depth_mm=2., outline_release_depth_mm=2.),
+        adaptive=dict(BOSS['adaptive'], bow_floor_mm=.10, bow_full_mm=.20)),
 )
 
 

@@ -18,5 +18,17 @@ class Compact015BombeTests(unittest.TestCase):
         self.assertEqual(lot.spindle, 180)
 
 
+    def test_decoupe_2mm(self):
+        old, new = (next(l for l in kits.LOTS if l.name == 'COMPACT_015_CAP041_BOMBE_S180_2PASSES'+s)
+                    for s in ('', '_DECOUPE_2MM'))
+        self.assertEqual((new.context['outline_depth_mm'], new.context['outline_release_depth_mm']), (2., 2.))
+        self.assertNotIn('outline_depth_mm', old.context)
+        self.assertEqual(new.adaptive, old.adaptive)
+        for pin in (new.v2, new.v3):
+            self.assertTrue(core.trusted(pin))
+            self.assertIn('découpe 2 mm', core.compact_profile(pin)[2])
+        self.assertFalse({old.v2, old.v3} & {new.v2, new.v3})
+
+
 if __name__ == '__main__':
     unittest.main()

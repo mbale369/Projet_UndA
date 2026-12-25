@@ -138,3 +138,9 @@ Le moteur s'exécute depuis les octets vérifiés (`unda/trusted.py`) : ne jamai
 Bornes de sonde des kits signés dans `unda/core.py`. Attaques rejouées par
 `tests/test_security.py`. Le dépôt GitHub est public : ni photo d'atelier, ni page
 interne, ni `engine/`. Détails et limites dans `docs/ESSAIS.md`.
+
+## UndA 1.7.1 — découpe des plaques de 2 mm, 25 décembre 2026
+
+Lot `015_CAP041_BOMBE_S180_2PASSES_DECOUPE_2MM` : étape 09 à 2,0 mm, bornes
+`outline_depth_mm` et `outline_release_depth_mm` dans `unda/kits.py`. Sans ce champ,
+le moteur exige 2,3 mm. Les deux versions du lot 13 restent reconnues.

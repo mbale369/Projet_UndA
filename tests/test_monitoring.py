@@ -131,4 +131,4 @@ class Lots(unittest.TestCase):
         self.assertEqual(len({lot.name for lot in kits.LOTS}), len(kits.LOTS))
         self.assertFalse(set(pins) & set(kits.ORIGINAL))
         self.assertTrue(all(len(p) == 64 for p in [*pins, *kits.ORIGINAL]))
-        self.assertEqual(core.compact_profile(kits.LOTS[-2].v3), (.15, .26, '0,15–0,41 bosses · S180 · 2 passes'))
+        self.assertEqual(core.compact_profile(next(iter(p for p, r in kits.pins('COMPACT_015_CAP041_BOSS_S180_2PASSES').items() if r == 'V3'))), (.15, .26, '0,15–0,41 bosses · S180 · 2 passes'))

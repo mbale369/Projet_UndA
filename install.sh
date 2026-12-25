@@ -25,7 +25,7 @@ entry="$HOME/.local/share/applications/unda.desktop"
 # Only redirect unmodified, inactive launchers. Never alter the active target.
 redirect_legacy() {
   current=$(readlink -f "$bin")
-  for version in 1.0.0 1.1.0 1.1.1 1.1.2 1.2.0 1.2.1 1.3.0 1.3.1 1.3.2 1.3.3 1.3.4 1.3.5 1.3.6 1.3.7 1.3.8 1.3.8-controle-palpage 1.3.9-palpage-local 1.4.0 1.4.1 1.4.2 1.5.0 1.5.1 1.5.2 1.6.0 1.6.1 1.6.2 1.6.3 1.6.4 1.6.5 1.6.6 1.6.7 1.6.8 1.6.9 1.6.10; do
+  for version in 1.0.0 1.1.0 1.1.1 1.1.2 1.2.0 1.2.1 1.3.0 1.3.1 1.3.2 1.3.3 1.3.4 1.3.5 1.3.6 1.3.7 1.3.8 1.3.8-controle-palpage 1.3.9-palpage-local 1.4.0 1.4.1 1.4.2 1.5.0 1.5.1 1.5.2 1.6.0 1.6.1 1.6.2 1.6.3 1.6.4 1.6.5 1.6.6 1.6.7 1.6.8 1.6.9 1.6.10 1.7.0; do
     folder="$HOME/.local/lib/unda/$version"
     legacy="$folder/UndA"
     [ ! -L "$folder" ] && [ -f "$legacy" ] && [ ! -L "$legacy" ] || continue
@@ -50,7 +50,7 @@ fi
 upgrade=no
 if [ "${1:-}" = --upgrade ]; then
   case "$(readlink "$bin")" in
-    "$HOME/.local/lib/unda/1.0.0/UndA"|"$HOME/.local/lib/unda/1.1.0/UndA"|"$HOME/.local/lib/unda/1.1.1/UndA"|"$HOME/.local/lib/unda/1.1.2/UndA"|"$HOME/.local/lib/unda/1.2.0/UndA"|"$HOME/.local/lib/unda/1.2.1/UndA"|"$HOME/.local/lib/unda/1.3.0/UndA"|"$HOME/.local/lib/unda/1.3.1/UndA"|"$HOME/.local/lib/unda/1.3.2/UndA"|"$HOME/.local/lib/unda/1.3.3/UndA"|"$HOME/.local/lib/unda/1.3.4/UndA"|"$HOME/.local/lib/unda/1.3.5/UndA"|"$HOME/.local/lib/unda/1.3.6/UndA"|"$HOME/.local/lib/unda/1.3.7/UndA"|"$HOME/.local/lib/unda/1.3.8/UndA"|"$HOME/.local/lib/unda/1.3.8-controle-palpage/UndA"|"$HOME/.local/lib/unda/1.3.9-palpage-local/UndA"|"$HOME/.local/lib/unda/1.4.0/UndA"|"$HOME/.local/lib/unda/1.4.1/UndA"|"$HOME/.local/lib/unda/1.4.2/UndA"|"$HOME/.local/lib/unda/1.5.0/UndA"|"$HOME/.local/lib/unda/1.5.1/UndA"|"$HOME/.local/lib/unda/1.5.2/UndA"|"$HOME/.local/lib/unda/1.6.0/UndA"|"$HOME/.local/lib/unda/1.6.1/UndA"|"$HOME/.local/lib/unda/1.6.2/UndA"|"$HOME/.local/lib/unda/1.6.3/UndA"|"$HOME/.local/lib/unda/1.6.4/UndA"|"$HOME/.local/lib/unda/1.6.5/UndA"|"$HOME/.local/lib/unda/1.6.6/UndA"|"$HOME/.local/lib/unda/1.6.7/UndA"|"$HOME/.local/lib/unda/1.6.8/UndA"|"$HOME/.local/lib/unda/1.6.9/UndA"|"$HOME/.local/lib/unda/1.6.10/UndA")
+    "$HOME/.local/lib/unda/1.0.0/UndA"|"$HOME/.local/lib/unda/1.1.0/UndA"|"$HOME/.local/lib/unda/1.1.1/UndA"|"$HOME/.local/lib/unda/1.1.2/UndA"|"$HOME/.local/lib/unda/1.2.0/UndA"|"$HOME/.local/lib/unda/1.2.1/UndA"|"$HOME/.local/lib/unda/1.3.0/UndA"|"$HOME/.local/lib/unda/1.3.1/UndA"|"$HOME/.local/lib/unda/1.3.2/UndA"|"$HOME/.local/lib/unda/1.3.3/UndA"|"$HOME/.local/lib/unda/1.3.4/UndA"|"$HOME/.local/lib/unda/1.3.5/UndA"|"$HOME/.local/lib/unda/1.3.6/UndA"|"$HOME/.local/lib/unda/1.3.7/UndA"|"$HOME/.local/lib/unda/1.3.8/UndA"|"$HOME/.local/lib/unda/1.3.8-controle-palpage/UndA"|"$HOME/.local/lib/unda/1.3.9-palpage-local/UndA"|"$HOME/.local/lib/unda/1.4.0/UndA"|"$HOME/.local/lib/unda/1.4.1/UndA"|"$HOME/.local/lib/unda/1.4.2/UndA"|"$HOME/.local/lib/unda/1.5.0/UndA"|"$HOME/.local/lib/unda/1.5.1/UndA"|"$HOME/.local/lib/unda/1.5.2/UndA"|"$HOME/.local/lib/unda/1.6.0/UndA"|"$HOME/.local/lib/unda/1.6.1/UndA"|"$HOME/.local/lib/unda/1.6.2/UndA"|"$HOME/.local/lib/unda/1.6.3/UndA"|"$HOME/.local/lib/unda/1.6.4/UndA"|"$HOME/.local/lib/unda/1.6.5/UndA"|"$HOME/.local/lib/unda/1.6.6/UndA"|"$HOME/.local/lib/unda/1.6.7/UndA"|"$HOME/.local/lib/unda/1.6.8/UndA"|"$HOME/.local/lib/unda/1.6.9/UndA"|"$HOME/.local/lib/unda/1.6.10/UndA"|"$HOME/.local/lib/unda/1.7.0/UndA")
       old=$(dirname "$(readlink "$bin")");;
     *) echo "Lanceur non reconnu"; exit 1;;
   esac
