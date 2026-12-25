@@ -1,3 +1,4 @@
+import isolation
 import unittest,tempfile
 from pathlib import Path
 from unittest.mock import patch

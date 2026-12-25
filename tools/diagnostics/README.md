@@ -7,6 +7,8 @@ Sources récupérées sur la clé USB PINOS, dossier `UndA-diagnostic`, le 18 d�
 | Script | Fonction et sorties | Effets sur le profil UGS |
 | --- | --- | --- |
 | `diagnostic-palpage.sh` | Collecte détaillée des sessions, mesures XYZ (coordonnées des points), rapports, journaux, fichiers G-code et ZIP de retour. Produit un rapport texte et un ZIP de traces CNC (commande numérique). | Lecture du profil. |
+| `diagnostic-palpage-complet.sh` | Version améliorée (23 décembre 2026) : sélection des sessions par dernière activité (mtime) et non par nom — l'horloge du HP peut retarder le nom ; jusqu'à 50 sessions et 30 retours ; 20 sessions dans le ZIP avec mesures, `GRAVURE_ADAPTATIVE`, `PALPAGES`, contrôles qualité ; collecte des kits extraits dans `~/Documents` (Bureau, Desktop, Téléchargements), contexte, profils et résultats ; budget ZIP 160 Mio ; repli d'écriture dans `~/unda-diagnostic` si la clé est en lecture seule. | Lecture du profil, aucun accès machine. |
+| `diagnostic-gravure.sh` | 25 décembre 2026 : lance `diagnostic-palpage-complet.sh` inchangé, puis compare le fichier réellement préparé par UGS (`/tmp`, perdu au redémarrage) au fichier corrigé ; relevés, journaux et réglage Apply. `--seul` saute l'ancien. | Lecture du profil, aucun accès machine. |
 | `diagnostic-palpage-avant-recuperation.sh` | Version antérieure de la collecte. Inventaire des relevés, sessions, résultats et journaux. Produit un rapport texte. | Lecture du profil. |
 | `unda-diagnostic.sh` | Diagnostic d'installation, versions, empreintes, lanceurs, verrou et préparation. Produit `unda-diagnostic.txt`. | **Appelle automatiquement le script de correction de sonde ci-dessous.** |
 | `corriger-epaisseur-sonde.sh` | Sauvegarde le profil Universal Gcode Sender (UGS), impose `touchPlateThickness = 0.0`, retire le champ hérité `autoLevelProbeZeroHeight` si sa valeur est zéro, puis relit le résultat. | **Modification du profil réel** avec remplacement du fichier JSON. |
@@ -25,6 +27,6 @@ Le commentaire initial de `unda-diagnostic.sh` présente la collecte comme sans 
 
 ## Provenance et contrôle
 
-Les notices d'origine sont [LISEZMOI.md](LISEZMOI.md) et [PALPAGE-LISEZMOI.md](PALPAGE-LISEZMOI.md). Elles contiennent les procédures historiques de dépannage. Les empreintes SHA-256 (identifiants d'intégrité du contenu) des scripts sont listées dans `SHA256SUMS`.
+Les notices d'origine sont [LISEZMOI.md](LISEZMOI.md) et [PALPAGE-LISEZMOI.md](PALPAGE-LISEZMOI.md). Elles contiennent les procédures historiques de dépannage. Les empreintes SHA-256 (identifiants d'intégrité du contenu) des scripts historiques sont listées dans `SHA256SUMS`. Le collecteur `diagnostic-palpage-complet.sh` et son test `tests_diagnostic_palpage.py` (HOME temporaire, aucun matériel) sont ajoutés en décembre 2026 ; test : `/usr/bin/python3 -B tests_diagnostic_palpage.py`.
 
 Les rapports, journaux, archives de traces, kits et mesures récupérés lors des anciens essais restent sur leur support local. Aucun script de ce répertoire n'est lancé automatiquement par UndA. Les collecteurs ne sont pas inclus dans le paquet applicatif courant.

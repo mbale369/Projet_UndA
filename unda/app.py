@@ -2,45 +2,16 @@
 import os,sys,threading,math,subprocess,shutil
 from pathlib import Path
 from . import core, bridge, session, power, workflow, control
+from .probe_map import ProbeMap
 import gi
 gi.require_version('Gtk','3.0')
 gi.require_version('Gdk','3.0')
-from gi.repository import Gtk,Gdk,GLib,Gio
+from gi.repository import Gtk,Gdk,GLib,Gio,GObject,GdkPixbuf
 from . import preferences as prefs, settings, ports, style
 from .i18n import tr
 
-CSS=b"""
-#unda-dialog, #unda-dialog > box, #unda-body {background-color:#23282e; background-image:none;}
-#unda-dialog #message, #unda-dialog #title, #unda-dialog checkbutton label {color:#f2f4f6; text-shadow:none;}
-#unda-dialog #fine {color:#cfdae4;}
+ICON=core.ROOT/'unda/icon.svg'
 
-headerbar {background:#1b1b1d;border:none;}
-window, dialog {background:linear-gradient(to bottom right,#292a2c,#101011);color:#e8e6df;}
-label {color:#e8e6df;font: 16px Sans;}
-#brand {font: bold 30px Sans;letter-spacing:2px;}
-#badge {color:#adcaff;font:bold 12px Sans;letter-spacing:1px;}
-#title {font:bold 24px Sans;}
-#fine {color:#bac3cc;font:14px Sans;}
-#warning {color:#ffe4b5;font:15px Sans;}
-#panel {background:linear-gradient(to bottom right,rgba(55,61,70,.56),rgba(25,26,29,.78));border:1px solid #49515b;border-radius:18px;padding:20px;}
-button,combobox button {background:#282b30;border:1px solid #484f58;color:#eee;border-radius:10px;padding:10px 15px;box-shadow:none;text-shadow:none;}
-button:hover {background:#363f4e;}
-button:focus {border-color:#c4dfff;}
-button:disabled {opacity:.52;}
-#action {background:linear-gradient(#bcd9ff,#83b5fa);border:1px solid #c4dfff;}
-#action label {color:#101011;font-weight:bold;}
-#action:hover {background:linear-gradient(#cfe4ff,#93c0ff);}
-#action:focus {border-color:#ffe4b5;box-shadow:0 0 0 2px #d8a45d;}
-#drop {background:rgba(100,156,240,.06);border:1px dashed #719bd4;padding:11px;}
-#drop:hover {background:rgba(100,156,240,.16);}
-#drop:focus {border-color:#c4dfff;box-shadow:0 0 0 2px #d8a45d;}
-#status {color:#c4dfff;}
-#port_note {color:#adb8c1;}
-menu, menuitem, list, row, treeview, entry {background:#25272a;color:#f2f5f7;}
-menuitem:hover,row:selected {background:#435671;}
-scrollbar slider {background:#3a3f47;border-radius:6px;}
-scrollbar slider:hover {background:#5a6470;}
-"""
 def box(horizontal=False,gap=12):
     return Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL if horizontal else Gtk.Orientation.VERTICAL,spacing=gap)
 
@@ -58,130 +29,474 @@ def button(text,fn,name='secondary'):
     b.connect('clicked',lambda *_:fn())
     return b
 
+def board_name(key):
+    return key.replace('_FINAL','').replace('_',' ')
+
 def reveal(folder):
     folder.mkdir(exist_ok=True,parents=True)
     Gio.AppInfo.launch_default_for_uri(folder.as_uri(),None)
 
+class Segments(Gtk.Box):
+    """One-click choice between a few values, with the ComboBoxText calls used here."""
+    __gsignals__={'changed':(GObject.SignalFlags.RUN_FIRST,None,())}
+
+    def __init__(self):
+        super().__init__(homogeneous=True)
+        self.get_style_context().add_class('segments')
+        self.keys,self.key=[],None
+
+    def append(self,key,text):
+        group=self.get_children()[0] if self.keys else None
+        choice=Gtk.RadioButton(label=text,group=group)
+        choice.set_mode(False)
+        choice.connect('toggled',lambda b:b.get_active() and self.pick(key))
+        self.keys.append(key)
+        self.pack_start(choice,True,True,0)
+        choice.show_all()
+
+    def pick(self,key):
+        if key!=self.key:
+            self.key=key
+            self.emit('changed')
+
+    def remove_all(self):
+        for child in self.get_children():child.destroy()
+        self.keys,self.key=[],None
+
+    def set_active(self,index):
+        self.set_active_id(self.keys[index])
+
+    def set_active_id(self,key):
+        if key in self.keys:
+            self.get_children()[self.keys.index(key)].set_active(True)
+            self.pick(key)
+
+    def get_active_id(self):return self.key
+
+    def set_labels(self,texts):
+        for child,text in zip(self.get_children(),texts):child.set_label(text)
+
+
+def tone(widget,name):
+    context=widget.get_style_context()
+    for other in ('ok','warn','bad'):context.remove_class(other)
+    if name:context.add_class(name)
+
+
+CUTTING=('RUN','STOPPING','SPINDLE','WAIT_PARK','RESUMING','WAIT')
+# Kept in French inside the ZIP, translated on screen.
+RENDERS=(('','Non précisé'),('good','Bon partout'),('far','Trop légère loin des brides'),('light','Trop légère partout'),
+         ('deep','Trop profonde'),('sudden','Devenue légère d’un coup'),('tool','Fraise cassée ou changée'))
+
+
 class App(Gtk.Window):
     def __init__(self):
         super().__init__(title='UndA')
-        self.set_default_size(700,670)
+        self.set_default_size(920,700)
         self.set_position(Gtk.WindowPosition.CENTER)
-        self.set_icon_from_file(str(core.ROOT/'unda/icon.svg'))
+        self.set_icon_from_file(str(ICON))
+        self.words=[]
+        self.map=ProbeMap()
+        self.canvas=None
+        self.scale,self.narrow=1,False
         self.provider=provider=Gtk.CssProvider()
         self.gtk=Gtk.Settings.get_default()
         self.desktop=style.desktop()
+        self.appearance()
         self.gtk.connect('notify::gtk-theme-name',self.appearance)
         self.gtk.connect('notify::gtk-application-prefer-dark-theme',self.appearance)
         if self.desktop:self.desktop.connect('changed::color-scheme',self.appearance)
-        self.appearance()
         Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(),provider,800)
         self.busy=False
         self.pin=None
         self.folder=None
+        self.last=None
         self.stop=threading.Event()
         self.connect('delete-event',self.close_request)
         self.connect('destroy',lambda *_:Gtk.main_quit())
         scroll=Gtk.ScrolledWindow()
-        scroll.set_policy(Gtk.PolicyType.NEVER,Gtk.PolicyType.AUTOMATIC)
+        scroll.set_policy(Gtk.PolicyType.AUTOMATIC,Gtk.PolicyType.AUTOMATIC)
         self.add(scroll)
-        outer=box(gap=6)
-        outer.set_border_width(12)
+        outer=box(gap=10)
+        outer.set_border_width(14)
         scroll.add(outer)
-        head=box(True)
-        head.pack_start(label('UndA','brand'),True,True,0)
-        self.history=button('Sessions',self.sessions)
-        head.add(self.history)
-        self.gear=button(tr('Réglages'),self.configure)
-        head.add(self.gear)
-        head.add(button(tr('Guide'),lambda:Gio.AppInfo.launch_default_for_uri((core.ROOT/'docs'/('guide.html' if prefs.language()=='fr' else 'guide-en.html')).as_uri(),None)))
-        outer.add(head)
-        self.supply=None
-        self.power_guard=power.LowBattery()
-        self.alert_key=None
-        self.battery=label()
-        outer.add(self.battery)
-        transport=box(True,6)
-        self.pause_button=button('Ⅱ  Pause',self.pause_job)
-        self.play_button=button('▶  Play',self.resume_job,'action')
-        self.motion=label()
-        transport.add(self.pause_button)
-        transport.add(self.play_button)
-        transport.pack_start(self.motion,True,True,0)
-        outer.add(transport)
-        self.update_control()
-        self.motion_timer=GLib.timeout_add(200,self.update_control)
-        self.connect('destroy',lambda *_:GLib.source_remove(self.motion_timer))
-        self.panel=box(gap=8)
-        self.panel.set_name('panel')
-        outer.pack_start(self.panel,True,True,0)
-        self.kit=label(tr('01   /   IMPORT LOCAL'),'badge')
-        self.panel.add(self.kit)
-        self.canvas=Gtk.Image()
-        self.canvas.set_size_request(140,58)
-        self.draw()
-        self.panel.pack_start(self.canvas,True,True,0)
-        self.drop=button(tr('Déposer un ZIP ici ou cliquer pour ouvrir'),self.choose,'drop')
-        self.panel.add(self.drop)
-        self.controls=box(gap=7)
-        self.panel.add(self.controls)
-        self.controls.set_no_show_all(True)
-        self.row=box(True)
-        self.controls.add(self.row)
-        self.board=Gtk.ComboBoxText()
-        self.board.connect('changed',self.board_changed)
-        self.row.pack_start(self.board,True,True,0)
-        self.face=Gtk.ComboBoxText()
-        self.face.connect('changed',self.refresh)
-        self.row.add(self.face)
-        self.steps=button(tr('Étapes'),self.show_steps)
-        self.row.add(self.steps)
-        self.grid=label('','title')
-        self.controls.add(self.grid)
-        self.frame=label()
-        self.controls.add(self.frame)
-        self.action=button(tr('Préparer UGS'),self.prepare,'action')
-        self.controls.add(self.action)
-        self.status=label(tr('Kits FIKA V2 et V3 R4 ou compacts 0,10–0,18 / 0,12–0,18 / 0,12–0,24, et format UndA v1.'))
-        self.status.set_name('status')
-        self.status.set_selectable(True)
-        outer.add(self.status)
-        self.port_note=label()
-        self.port_note.set_name('port_note')
-        self.port_note.set_selectable(True)
-        outer.add(self.port_note)
-        self.port_busy=False
-        if prefs.invalid:self.status.set_text(tr('Réglages invalides, valeurs par défaut utilisées.'))
-        self.cancel=button(tr('Interrompre le suivi'),self.cancel_task)
-        self.cancel.set_no_show_all(True)
-        outer.add(self.cancel)
-        self.results=button(tr('Ouvrir les résultats'),self.open_results)
-        self.results.set_no_show_all(True)
-        outer.add(self.results)
-        self.archive_result=button(tr('Fin de gravure · archiver'),self.archive_workflow_result)
-        self.archive_result.set_no_show_all(True)
-        outer.add(self.archive_result)
-        self.warning=label(tr('Palpage et usinage manuels dans UGS. Avant un fichier déjà corrigé, effacer la carte de hauteur et désactiver Apply.'),'warning')
-        outer.add(self.warning)
-        outer.reorder_child(self.warning,2)
+        self.build_header(outer)
+        self.build_state(outer)
+        self.build_stick(outer)
+        self.columns=columns=box(True,12)
+        outer.pack_start(columns,True,True,0)
+        self.build_map(columns)
+        self.build_steps(columns)
+        self.build_messages(outer)
         self.drag_dest_set(Gtk.DestDefaults.ALL,[],Gdk.DragAction.COPY)
         self.drag_dest_add_uri_targets()
         self.connect('drag-data-received',self.dragged)
         self.show_all()
+        self.offer_last()
+        self.translate()
+        self.connect('size-allocate',self.fit)
+        if prefs.invalid:self.say(tr('Réglages invalides, valeurs par défaut utilisées.'),'warn')
+        self.every(GLib.timeout_add(200,self.update_control))
+        self.every(GLib.timeout_add_seconds(5,self.poll_power))
+        self.every(GLib.timeout_add_seconds(5,self.poll_port))
+        self.every(GLib.timeout_add_seconds(3,self.poll_sticks))
         self.poll_port()
-        self.poll_power()
-        self.power_timer=GLib.timeout_add_seconds(5,self.poll_power)
-        self.connect('destroy',lambda *_:GLib.source_remove(self.power_timer))
-        self.timer=GLib.timeout_add_seconds(5,self.poll_port)
-        self.connect('destroy',lambda *_:GLib.source_remove(self.timer))
+        self.poll_sticks()
+
+    def every(self,source):
+        self.connect('destroy',lambda *_:GLib.source_remove(source))
+
+    def word(self,setter,key):
+        """Register a fixed text, so that a language change reaches all of them."""
+        self.words.append((setter,key))
+        setter(tr(key))
+
+    def build_header(self,outer):
+        head=box(True,10)
+        logo=Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_size(str(ICON),44,44))
+        head.add(logo)
+        name=box(gap=0)
+        name.add(label('UndA','brand'))
+        motto=label()
+        self.word(motto.set_text,'Palpage et gravure, pas à pas')
+        name.add(motto)
+        head.pack_start(name,True,True,0)
+        self.history=button('Sessions',self.sessions)
+        self.gear=button('',self.configure)
+        self.word(self.gear.set_label,'Réglages')
+        self.diagnose_button=button('',self.diagnose)
+        self.word(self.diagnose_button.set_label,'Diagnostic')
+        self.diagnosing=False
+        more=Gtk.MenuButton()
+        self.word(more.set_label,'Plus')
+        menu=Gtk.Menu()
+        for key,action in (('Préparer les pauses à 10 mm',self.prepare_checkpoints),('Guide',self.guide)):
+            item=Gtk.MenuItem(label='')
+            self.word(item.set_label,key)
+            item.connect('activate',lambda _,run=action:run())
+            menu.append(item)
+        menu.show_all()
+        more.set_popup(menu)
+        for widget in (self.history,self.diagnose_button,self.gear,more):
+            widget.set_valign(Gtk.Align.CENTER)
+            head.add(widget)
+        outer.add(head)
+
+    def build_state(self,outer):
+        """Computer, port and monitoring at a glance. Transport only when it can act."""
+        self.supply=None
+        self.power_guard=power.LowBattery()
+        self.height_problem=''
+        self.alert_key=None
+        strip=box(True,8)
+        self.battery,self.port_note,self.motion=label(),label(name='port_note'),label()
+        for widget in (self.battery,self.port_note,self.motion):
+            pill=box(True)
+            pill.get_style_context().add_class('pill')
+            pill.add(widget)
+            strip.add(pill)
+        self.port_note.set_selectable(True)
+        self.port_busy=False
+        outer.add(strip)
+        self.transport=box(True,10)
+        self.pause_button=button('Ⅱ   Pause',self.pause_job)
+        self.play_button=button('▶   Play',self.resume_job,'action')
+        for widget in (self.pause_button,self.play_button):
+            self.transport.pack_start(widget,True,True,0)
+            widget.show_all()
+        self.transport.set_no_show_all(True)
+        outer.add(self.transport)
+
+    def build_stick(self,outer):
+        self.stick_busy=False
+        self.offered=set()
+        self.stick_bar=box(True,10)
+        self.stick_bar.get_style_context().add_class('notice')
+        self.stick_text=label()
+        self.stick_bar.pack_start(self.stick_text,True,True,0)
+        save,later=button('',self.diagnose),button('',lambda:self.stick_bar.hide())
+        self.word(save.set_label,'Choisir…')
+        self.word(later.set_label,'Plus tard')
+        for widget in (save,later):
+            widget.set_valign(Gtk.Align.CENTER)
+            self.stick_bar.add(widget)
+        for widget in (self.stick_text,save,later):widget.show_all()
+        self.stick_bar.set_no_show_all(True)
+        outer.add(self.stick_bar)
+
+    def build_map(self,columns):
+        card=box(gap=8)
+        card.get_style_context().add_class('card')
+        self.kit=label('','badge')
+        card.add(self.kit)
+        self.grid=label('','title')
+        card.add(self.grid)
+        self.canvas=Gtk.Image()
+        self.canvas.set_vexpand(True)
+        card.pack_start(self.canvas,True,True,0)
+        self.gauge=Gtk.ProgressBar()
+        self.gauge.set_no_show_all(True)
+        card.add(self.gauge)
+        self.frame=label()
+        card.add(self.frame)
+        columns.pack_start(card,True,True,0)
+
+    def build_steps(self,columns):
+        self.panel=box(gap=10)
+        self.panel.set_name('panel')
+        self.panel.set_size_request(330,-1)
+        columns.pack_start(self.panel,False,False,0)
+        def step(parent,key):
+            title=label(name='step')
+            self.word(title.set_text,key)
+            parent.add(title)
+        step(self.panel,'1 · Kit')
+        self.drop=button('',self.choose,'drop')
+        self.panel.add(self.drop)
+        self.resume=button('',self.reopen)
+        self.resume.get_child().set_line_wrap(True)
+        self.resume.get_child().set_max_width_chars(34)
+        self.resume.set_no_show_all(True)
+        self.panel.add(self.resume)
+        self.controls=box(gap=10)
+        self.controls.set_no_show_all(True)
+        self.panel.add(self.controls)
+        step(self.controls,'2 · Carte et face')
+        self.board=Gtk.ComboBoxText()
+        self.board.connect('changed',self.board_changed)
+        self.controls.add(self.board)
+        self.face=Segments()
+        self.face.connect('changed',self.refresh)
+        self.controls.add(self.face)
+        self.steps=button('',self.show_steps,'ghost')
+        self.controls.add(self.steps)
+        step(self.controls,'3 · Palper dans UGS')
+        self.action=button('',self.prepare,'action')
+        self.controls.add(self.action)
+        self.warning=label(name='warning')
+        self.warning.set_max_width_chars(38)
+        self.word(self.warning.set_text,'Palpage et usinage manuels dans UGS. Avant un fichier déjà corrigé, effacer la carte de hauteur et désactiver Apply.')
+        self.panel.pack_end(self.warning,False,False,0)
+
+    def build_messages(self,outer):
+        self.notice=box(True,10)
+        self.notice.get_style_context().add_class('notice')
+        self.status=label(name='status')
+        self.status.set_max_width_chars(90)
+        self.status.set_selectable(True)
+        self.notice.pack_start(self.status,True,True,0)
+        self.cancel=button('',self.cancel_task)
+        self.results=button('',self.open_results)
+        self.pauses=button('',self.prepare_result_pauses)
+        self.word(self.pauses.set_label,'Pauses à 10 mm')
+        self.archive_result=button('',self.archive_workflow_result)
+        self.word(self.archive_result.set_label,'Fin de gravure · archiver')
+        for widget in (self.cancel,self.results,self.pauses,self.archive_result):
+            widget.set_no_show_all(True)
+            widget.set_valign(Gtk.Align.CENTER)
+            self.notice.add(widget)
+        outer.add(self.notice)
+        self.welcome()
+
+    def welcome(self):
+        self.greeting=True
+        self.say(tr('Commencer par ouvrir un kit ZIP. Les kits FIKA V2 et V3 vérifiés et le format UndA v1 sont reconnus.'))
+        self.greeting=True
+
+    def say(self,text,name=''):
+        self.greeting=False
+        self.status.set_text(text)
+        tone(self.notice,name)
+
+    def guide(self):
+        page='guide.html' if prefs.language()=='fr' else 'guide-en.html'
+        Gio.AppInfo.launch_default_for_uri((core.ROOT/'docs'/page).as_uri(),None)
+
+    def offer_last(self):
+        """One click back to the latest session's kit, board and side."""
+        self.last=next((info for _,info,_ in session.recent()
+                        if (core.DATA/'kits'/info['pin']/'source.zip').is_file()),None)
+        self.resume.set_visible(bool(self.last) and not self.pin)
+        if self.last:
+            self.resume.set_label(tr('Reprendre')+' · '+board_name(self.last['board'])+' · '
+                                  +tr('Face')+' '+self.last['face'].upper())
+
+    def reopen(self):
+        if self.last:self.import_file(core.DATA/'kits'/self.last['pin']/'source.zip',self.last)
+
+    def prepare_checkpoints(self):
+        from . import checkpoints
+        dialog=Gtk.FileChooserDialog(title=tr('Choisir le cuivre corrigé'), transient_for=self,
+            action=Gtk.FileChooserAction.OPEN)
+        dialog.add_buttons(tr('Annuler'),Gtk.ResponseType.CANCEL,tr('Ouvrir'),Gtk.ResponseType.OK)
+        selected=dialog.get_filename() if dialog.run()==Gtk.ResponseType.OK else None
+        dialog.destroy()
+        if selected:self.make_pauses(Path(selected))
+
+    def prepare_result_pauses(self):
+        from . import checkpoints
+        copper=self.folder and checkpoints.corrected(self.folder)
+        if copper:self.make_pauses(copper)
+        else:self.say(tr('Choisir le fichier cuivre corrigé CONTROLE_OPERATEUR.gcode'),'bad')
+
+    def make_pauses(self,copper):
+        from . import checkpoints
+        if not self.ask(tr('Créer une copie du cuivre corrigé avec des arrêts : fraise levée à Z10, broche arrêtée. À chaque arrêt, la gravure attend votre Play. Vérifier que Z10 est libre sur la machine et Apply désactivé dans UGS.')):
+            return
+        try:
+            path,count=checkpoints.prepare(copper)
+            self.say(tr('{} arrêts à Z10 préparés. Ouvrir ce fichier dans UGS : {}').format(count,path.name),'ok')
+            reveal(path.parent)
+        except (OSError,ValueError,KeyError) as error:
+            self.say(tr(str(error)),'bad')
+        except GLib.Error:
+            pass
+
+    def next_step(self):
+        """What to do in UGS once a scan is accepted."""
+        from . import checkpoints
+        copper=self.folder and checkpoints.corrected(self.folder)
+        self.pauses.set_visible(bool(copper) and control.AGENT.is_file())
+        return '' if not copper else '\n'+tr('Dans UGS : 1 effacer la carte de hauteur · 2 décocher Apply · 3 ouvrir {}').format(copper.name)
+
+    def diagnose(self):
+        """A read-only ZIP, on a stick or on this computer. Works during monitoring."""
+        if self.diagnosing:return
+        if control.link.state() in CUTTING:
+            self.say(tr('Coupe en cours. Lancer le diagnostic pendant une pause ou à la fin.'),'warn')
+            return
+        from . import diagnostic
+        chosen=self.choose_stick()
+        if chosen is None:return
+        target,on_pc,observation=chosen
+        self.stick_bar.hide()
+        self.diagnosing=True
+        self.diagnose_button.set_sensitive(False)
+        self.say(tr('Diagnostic en cours sur ce PC.') if on_pc else tr('Diagnostic en cours. Ne pas retirer la clé.'))
+        def finish(result,error):
+            self.diagnosing=False
+            self.diagnose_button.set_sensitive(True)
+            if error:self.say(tr('Diagnostic impossible · ')+tr(error)[:200],'bad')
+            else:
+                path,done=result
+                if done and not on_pc:text=tr('Diagnostic enregistré et vérifié sur {}. Éjecter la clé avant de la retirer.').format(target.name)
+                elif on_pc:text=tr('Diagnostic enregistré sur ce PC.')
+                else:text=tr('Clé pleine, retirée ou protégée. Diagnostic gardé sur ce PC.')
+                self.say(text+'\n'+str(path),'ok' if done else 'warn')
+            return False
+        def worker():
+            notify=lambda text:GLib.idle_add(self.diagnose_button.set_tooltip_text,text)
+            try:result=diagnostic.export(target,notify,observation=observation)
+            except Exception as exc:GLib.idle_add(finish,None,str(exc) or type(exc).__name__)
+            else:GLib.idle_add(finish,result,None)
+        threading.Thread(target=worker,daemon=False).start()
+
+    def choose_stick(self):
+        """(folder, on this computer, observation), or None. Sticks appear while the window is open."""
+        from . import diagnostic
+        dialog=Gtk.Dialog(title=tr('Diagnostic'),transient_for=self,modal=True)
+        dialog.set_name('unda-dialog')
+        dialog.set_default_size(470,-1)
+        area=dialog.get_content_area()
+        area.set_name('unda-body')
+        area.set_border_width(18)
+        area.set_spacing(12)
+        area.add(label(tr('Comment est la gravure ? (facultatif)'),'step'))
+        result=Gtk.ComboBoxText()
+        for key,text in RENDERS:result.append(key,tr(text))
+        result.set_active(0)
+        area.add(result)
+        note=Gtk.Entry()
+        note.set_max_length(300)
+        note.set_placeholder_text(tr('Précision : endroit, fraise changée…'))
+        area.add(note)
+        area.add(label(tr('Où enregistrer le diagnostic ?'),'step'))
+        places=box(gap=8)
+        area.add(places)
+        shown=[]
+        chosen={}
+        def pick(path):
+            chosen['path']=path
+            dialog.response(1)
+        def refresh(first=False):
+            found=diagnostic.sticks()
+            found=[s for s in found if s.usb] or found
+            if not first and [s.path for s in found]==shown:return True
+            shown[:]=[s.path for s in found]
+            for child in places.get_children():child.destroy()
+            for i,stick in enumerate(found):
+                places.add(button(tr('Clé {} · {:.1f} Go libres').format(stick.name,stick.free/1e9),
+                                  lambda path=stick.path:pick(path),'action' if i==0 else 'secondary'))
+            if not found:places.add(label(tr('Aucune clé USB détectée. Branchez-en une : elle apparaîtra ici.')))
+            places.show_all()
+            return True
+        refresh(True)
+        watch=GLib.timeout_add(1500,refresh)
+        area.add(button(tr('Sur ce PC, dans Documents'),lambda:dialog.response(100)))
+        dialog.add_button(tr('Annuler'),Gtk.ResponseType.CANCEL)
+        dialog.show_all()
+        answer=dialog.run()
+        GLib.source_remove(watch)
+        key,text=result.get_active_id(),note.get_text().strip()
+        dialog.destroy()
+        observation=dict(rendu=dict(RENDERS)[key],note=text) if key!='' or text else None
+        if answer==100:
+            documents=GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOCUMENTS)
+            folder=Path(documents) if documents and Path(documents).is_dir() else Path.home()
+            return folder,True,observation
+        return (chosen['path'],False,observation) if answer==1 and chosen else None
+
+    def poll_sticks(self):
+        """A stick just plugged in: offer once, never during a cut. Read off the UI thread."""
+        if self.stick_busy:return True
+        self.stick_busy=True
+        def worker():
+            from . import diagnostic
+            try:found=[(s.path,s.name) for s in diagnostic.sticks() if s.usb]
+            except OSError:found=[]
+            GLib.idle_add(self.sticks_seen,found)
+        threading.Thread(target=worker,daemon=True).start()
+        return True
+
+    def sticks_seen(self,found):
+        self.stick_busy=False
+        paths={path for path,_ in found}
+        self.offered&=paths
+        if self.stick_bar.get_visible() and not paths:self.stick_bar.hide()
+        fresh=[(path,name) for path,name in found if path not in self.offered]
+        if fresh and not self.diagnosing and control.link.state() not in CUTTING:
+            self.offered|=paths
+            self.stick_text.set_text(tr('Clé {} détectée. Enregistrer le diagnostic dessus ou sur ce PC ?').format(fresh[0][1]))
+            self.stick_bar.show()
+        return False
 
     def update_control(self):
         state=control.link.state()
         self.pause_button.set_sensitive(state=='RUN')
-        self.play_button.set_sensitive(state=='HELD' and not getattr(self.supply,'low',False))
-        self.motion.set_name('warning' if state in ('FAULT','LOST','STALE','SAVE_ERROR') else 'fine')
-        self.motion.set_text(tr(control.LABELS.get(state,'Contrôle indisponible')))
+        self.play_button.set_sensitive(state=='PARKED' and not getattr(self.supply,'low',False))
+        # Dead buttons only confuse. Show them once UGS answers to this session.
+        self.transport.set_visible(state not in ('OFF','START','OBSERVE','UNSUPPORTED'))
+        bad=state in ('FAULT','LOST','STALE','SAVE_ERROR','UNSUPPORTED')
+        good=state in ('OBSERVE','IDLE','RUN')
+        tone(self.motion,'bad' if bad else 'ok' if good else 'warn' if state not in ('OFF','START','OFFLINE') else '')
+        self.motion.set_text(('✕ ' if bad else '● ' if good else '○ ')+tr(
+            'Surveillance au prochain lancement' if state=='OFF' and prefs.current['controls'] and control.AGENT.is_file()
+            else control.LABELS.get(state,'Contrôle indisponible')))
+        self.height_alert(control.link.alert)
         return True
+
+    def height_alert(self,alert):
+        if alert==self.height_problem:return
+        self.height_problem=alert
+        if not alert:
+            self.say(tr('Correction de hauteur en ordre dans UGS.'),'ok')
+            return
+        text=tr(control.ALERTS[alert])
+        self.say('✕ '+text,'bad')
+        self.set_urgency_hint(True)
+        if shutil.which('notify-send'):
+            try:subprocess.Popen(['notify-send','-u','critical','UndA',text])
+            except OSError:pass
 
     def pause_job(self):
         control.link.request('PAUSE',control.link.snapshot)
@@ -189,9 +504,9 @@ class App(Gtk.Window):
 
     def resume_job(self):
         token=control.link.snapshot
-        if self.ask(tr('Relancer la broche et les axes ? Vérifier la zone libre, le même outil et le repère inchangé.')):
+        if self.ask(tr('Confirmer la fraise dégagée, le repère intact et la puissance machine disponible.')):
             if not control.link.request('PLAY',token):
-                self.status.set_text(tr('Reprise refusée · vérifier UGS'))
+                self.say(tr('Reprise bloquée · dégagement Z non confirmé'),'warn')
         self.update_control()
 
     def bookmark(self,reason,step):
@@ -214,7 +529,7 @@ class App(Gtk.Window):
             text+=' · '+tr('Secteur' if p.ac else 'Hors secteur')
         else:
             text+=' · '+tr('Secteur indéterminé')
-        self.battery.set_name('warning' if self.low_power else 'fine')
+        tone(self.battery,'warn' if self.low_power else '')
         if self.low_power:
             warning=tr('Batterie faible · Vérifier immédiatement les axes et la broche dans UGS.')
             text+='   '+warning
@@ -249,7 +564,7 @@ class App(Gtk.Window):
         area=dialog.get_content_area()
         area.set_border_width(16)
         area.set_spacing(14)
-        area.add(label(self.board.get_active_id()+' · '+self.face.get_active_id().upper(),'title'))
+        area.add(label(board_name(self.board.get_active_id())+' · '+tr('Face')+' '+self.face.get_active_id().upper(),'title'))
         area.add(label(tr('Suivi manuel uniquement. Aucune commande machine ni reprise automatique.'),'warning'))
         choices=Gtk.ComboBoxText()
         for i,value in enumerate(workflow.stages(self.pin,self.board.get_active_id(),
@@ -266,20 +581,28 @@ class App(Gtk.Window):
             try:
                 self.bookmark('manual',step)
                 self.current_step=step
-                self.status.set_text(tr('Repère enregistré')+' · '+step)
+                self.say(tr('Repère enregistré')+' · '+step)
             except (OSError,ValueError,KeyError):
-                self.status.set_text(tr('Échec de sauvegarde'))
+                self.say(tr('Échec de sauvegarde'),'bad')
         dialog.destroy()
 
     def appearance(self,*_):
-        self.provider.load_from_data(CSS+(style.LIGHT if style.light(self.gtk,self.desktop) else b''))
+        light=style.light(self.gtk,self.desktop)
+        self.tokens=style.tokens(light)
+        self.provider.load_from_data(style.css(light))
+        if self.canvas:self.draw()
+
+    def show_port(self,device):
+        good,bad=device.state=='ready',device.state in ('denied','busy','multiple','invalid')
+        tone(self.port_note,'ok' if good else 'warn' if bad else '')
+        self.port_note.set_text(('● ' if good else '▲ ' if bad else '○ ')+settings.summary(device))
 
     def poll_port(self):
         if self.port_busy:return True
         self.port_busy=True
         def show(device):
             self.port_busy=False
-            self.port_note.set_text(settings.summary(device))
+            self.show_port(device)
         def check():
             GLib.idle_add(show,ports.inspect(prefs.current['port']))
         threading.Thread(target=check,daemon=True).start()
@@ -292,49 +615,92 @@ class App(Gtk.Window):
             self.poll_port()
             if previous!=prefs.language():
                 self.translate()
-            self.status.set_text(tr('Réglages enregistrés'))
+            self.say(tr('Réglages enregistrés'))
 
     def translate(self):
-        self.steps.set_label(tr('Étapes'))
+        for setter,key in self.words:setter(tr(key))
         self.poll_power()
-        self.gear.set_label(tr('Réglages'))
-        self.warning.set_text(tr('Palpage et usinage manuels dans UGS. Avant un fichier déjà corrigé, effacer la carte de hauteur et désactiver Apply.'))
+        self.update_control()
+        self.steps.set_label(tr('Étapes')+' …')
+        self.offer_last()
+        if self.greeting:self.welcome()
         if self.pin:
             self.drop.set_label(tr('Changer de kit'))
-            old=self.face.get_active_id()
-            self.board_changed()
-            self.face.set_active_id(old)
+            self.face.set_labels([tr('Face')+' '+k.upper() for k in self.face.keys])
             self.refresh()
-        else:
-            self.kit.set_text(tr('01   /   IMPORT LOCAL'))
-            self.drop.set_label(tr('Déposer un ZIP ici ou cliquer pour ouvrir'))
+        else:self.blank()
 
+    def fit(self,_,size):
+        """The map follows the window, down to a small laptop or a half screen."""
+        narrow=size.width<800
+        room=size.width-78 if narrow else size.width-464
+        scale=round(max(.8,min(1.7,room/470,1.2 if narrow else (size.height-340)/340)),2)
+        if narrow!=self.narrow or abs(scale-self.scale)>.03:
+            self.narrow,self.scale=narrow,scale
+            GLib.idle_add(self.arrange)
+
+    def arrange(self):
+        """Side by side, or steps above the map when the window is narrow."""
+        self.columns.set_orientation(Gtk.Orientation.VERTICAL if self.narrow else Gtk.Orientation.HORIZONTAL)
+        self.columns.reorder_child(self.panel,0 if self.narrow else 1)
+        self.draw()
+        return False
+
+    def blank(self):
+        self.map.load(None)
+        self.kit.set_text(tr('Carte de palpage'))
+        self.grid.set_text(tr('Aucun kit ouvert'))
+        self.frame.set_text(tr('Chaque point mesuré s’affichera ici pendant le palpage.'))
+        self.drop.set_label(tr('Déposer un ZIP ici ou cliquer pour ouvrir'))
+        self.gauge.hide()
+        self.draw()
 
     def draw(self):
-        from gi.repository import GdkPixbuf
-        nx,ny=11,10
-        if self.pin and self.face.get_active_id():
-            nx,ny=core.shape(self.selection()[1])
-        nx,ny=min(nx,48),min(ny,32)
-        dots=''.join(f'<circle cx="{15+210*i/(nx-1)}" cy="{12+108*j/(ny-1)}" r="{min(2.45,68/ny,102/nx)}"/>' for i in range(nx) for j in range(ny))
-        svg=f"""<svg xmlns="http://www.w3.org/2000/svg" width="270" height="114" viewBox="0 0 310 130">
-        <defs><linearGradient id="glass" x2=".86" y2=".76">
-        <stop stop-color="#c4dfff" stop-opacity=".48"/><stop offset=".6" stop-color="#649cf0" stop-opacity=".16"/><stop offset="1" stop-color="#101820" stop-opacity=".45"/></linearGradient></defs>
-        <g transform="translate(54 6) skewX(-19) scale(1 .8)">
-        <rect width="240" height="133" y="12" rx="9" fill="#15191e" stroke="#9caec3"/>
-        <rect width="240" height="133" y="6" rx="9" fill="url(#glass)" stroke="#649cf0"/>
-        <rect width="240" height="133" rx="9" fill="url(#glass)" stroke="#c4dfff"/>
-        <g fill="#c4dfff">{dots}</g></g></svg>"""
+        words=[tr(w) for w in ('à mesurer','mesuré','à vérifier')]
         loader=GdkPixbuf.PixbufLoader.new_with_type('svg')
-        loader.set_size(*((138,58) if self.pin else (270,114)))
-        loader.write(svg.encode())
+        loader.write(self.map.svg(self.tokens,words,self.scale).encode())
         loader.close()
         self.canvas.set_from_pixbuf(loader.get_pixbuf())
+        self.canvas.get_accessible().set_name(self.grid.get_text())
+
+    def progress(self,text):
+        """Monitoring message. Positions, when present, update the live map."""
+        kind=getattr(text,'kind',None)
+        if kind and self.busy:
+            if kind=='start' or self.map.settings!=text.settings:
+                self.map.load(text.settings)
+            nx,ny=core.shape(text.settings)
+            self.gauge.set_visible(kind=='point')
+            if kind=='point':
+                self.map.measure(*text.nodes[0],text.count)
+                self.gauge.set_fraction(min(1,text.count/(nx*ny)))
+            elif kind=='refused':self.map.flag(text.nodes)
+            if kind!='done':self.pauses.hide()
+            elif kind=='done':self.map.last=None
+            count=text.count if kind=='point' else 0 if kind=='start' else nx*ny
+            self.grid.set_text(f'{count} / {nx*ny} '+tr('mesures')+self.live_side(text.source))
+            self.draw()
+        if text.startswith('Retour ZIP') and self.status.get_text():
+            # Keep the verdict readable: the archive name only completes it.
+            self.status.set_text(self.status.get_text()+'\n'+tr(text))
+            return False
+        low=text.lower()
+        refused=kind=='refused' or 'refus' in low or 'non reconnu' in low
+        self.say(tr(text)+(self.next_step() if kind=='done' else ''),'bad' if refused else 'ok' if kind=='done' else '')
+        return False
+
+    def live_side(self,raw):
+        # The operator may open another side in UGS: name the one being probed.
+        if self.pin not in core.PINS or raw is None:return ''
+        return ' · '+tr('Face')+' '+('A' if raw.parent.name.startswith('02_') else 'B')
 
     def close_request(self,*_):
+        if self.diagnosing:
+            self.say(tr('Diagnostic en cours. Ne pas retirer la clé.'),'warn')
+            return True
         if self.busy:
-            self.status.set_text(tr('Tâche en cours. Terminer le suivi avant de quitter.'))
-        if not self.busy and control.link.state() in ('RUN','STOPPING','SPINDLE','HELD','RESUMING','WAIT'):
+            self.say(tr('Tâche en cours. Terminer le suivi avant de quitter.'))
+        if not self.busy and control.link.state() in ('RUN','STOPPING','SPINDLE','HELD','PARKED','WAIT_PARK','RESUMING','WAIT','SAVE_ERROR'):
             return not self.ask(tr('Quitter coupe la surveillance et les commandes UndA. UGS reste actif. Continuer ?'))
         return self.busy
 
@@ -347,11 +713,18 @@ class App(Gtk.Window):
         area.set_border_width(18)
         area.set_spacing(14)
         area.add(label(title,'title'))
-        area.add(label(text,'message'))
-        choice=Gtk.CheckButton(label=tr('Activer Pause et Play pour cette session'))
+        message=label(text,'message')
+        message.set_width_chars(52)
+        message.set_max_width_chars(60)
+        area.add(message)
+        choice=Gtk.Switch(active=optional and prefs.current['controls'],valign=Gtk.Align.CENTER)
         if optional:
-            area.add(choice)
-            area.add(label(tr('GRBL 1.1 et broche horaire pilotée requis. Pause automatique sous 60 % hors secteur. Laisser décoché pour le suivi seul.'),'fine'))
+            row=box(True)
+            row.pack_start(label(tr('Surveillance avec Pause et Play'),'step'),True,True,0)
+            choice.get_accessible().set_name(tr('Surveillance avec Pause et Play'))
+            row.add(choice)
+            area.add(row)
+            area.add(label(tr('GRBL 1.1 et broche horaire pilotée requis. Pause automatique sous 60 % hors secteur. Désactiver pour le suivi du palpage seul.'),'fine'))
         dialog.add_button(tr('Annuler') if accept else tr('Fermer'),Gtk.ResponseType.CANCEL)
         if accept:
             dialog.add_button(accept,Gtk.ResponseType.OK).set_name('action')
@@ -373,7 +746,7 @@ class App(Gtk.Window):
         if self.busy:return
         self.busy=True
         self.stop.clear()
-        self.status.set_text(tr(caption))
+        self.say(tr(caption))
         self.panel.set_sensitive(False)
         self.history.set_sensitive(False)
         self.gear.set_sensitive(False)
@@ -386,7 +759,7 @@ class App(Gtk.Window):
             self.gear.set_sensitive(True)
             self.cancel.hide()
             if error:
-                self.status.set_text(tr('Action refusée · ')+tr(error)[:360])
+                self.say(tr('Action refusée · ')+tr(error)[:360],'bad')
             else:done(value)
             return False
         def worker():
@@ -399,7 +772,7 @@ class App(Gtk.Window):
         uris=data.get_uris()
         path=Gio.File.new_for_uri(uris[0]).get_path() if len(uris)==1 else None
         if path and not self.busy and Path(path).is_file():self.import_file(Path(path))
-        else:self.status.set_text(tr('Choisir une seule archive locale, hors tâche active.'))
+        else:self.say(tr('Choisir une seule archive locale, hors tâche active.'))
 
     def choose(self):
         dialog=Gtk.FileChooserNative.new(tr('Ouvrir le kit ZIP'),self,Gtk.FileChooserAction.OPEN,tr('Ouvrir'),tr('Annuler'))
@@ -416,16 +789,17 @@ class App(Gtk.Window):
         self.folder=None
         self.controls.hide()
         self.results.hide()
+        self.pauses.hide()
         self.archive_result.hide()
-        self.kit.set_text(tr('01   /   IMPORT LOCAL'))
-        self.drop.set_label(tr('Déposer un ZIP ici ou cliquer pour ouvrir'))
-        self.draw()
+        self.blank()
+        self.offer_last()
         def loaded(value):
             self.pin,title,self.boards=value
             self.kit_title=title
             self.drop.set_label(tr('Changer de kit'))
+            self.resume.hide()
             self.board.remove_all()
-            for key in self.boards:self.board.append(key,key.replace('_FINAL','').replace('_',' '))
+            for key in self.boards:self.board.append(key,board_name(key))
             self.board.set_active(0)
             if previous:
                 self.board.set_active_id(previous['board'])
@@ -450,7 +824,7 @@ class App(Gtk.Window):
     def refresh(self,*_):
         if not self.face.get_active_id() or not self.board.get_active_id():return
         mode=tr('Correction FIKA') if core.identity is not None and self.pin in core.PINS else tr('Mode capture')
-        self.kit.set_text(self.kit_title+'    /    '+mode)
+        self.kit.set_text(self.kit_title+'  ·  '+mode)
         raw,s=self.selection()
         self.current_step=None
         try:
@@ -462,6 +836,8 @@ class App(Gtk.Window):
         x,y=core.shape(s)
         self.grid.set_text(f'{x} × {y} points   ·   {x*y} '+tr('mesures'))
         self.frame.set_text(tr('Pas')+f" {s['stepResolution']:g} mm    X {s['minX']:g} … {s['maxX']:g}    Y {s['minY']:g} … {s['maxY']:g} mm" )
+        self.map.load(s)
+        self.gauge.hide()
         self.draw()
         self.action.set_label(tr('Préparer la face {} et ouvrir UGS').format(self.face.get_active_id().upper()))
         ok=core.trusted(self.pin)
@@ -469,8 +845,9 @@ class App(Gtk.Window):
             info=core.read(core.DATA/'kits'/self.pin/'unda.json')['boards'][self.board.get_active_id()][self.face.get_active_id()]
             self.frame.set_text(self.frame.get_text()+' · '+info['orientation']+' · '+info['origin'])
         self.action.set_sensitive(ok)
-        self.status.set_text(tr('Vérifier la carte et la face. UGS doit être fermé.') if ok else tr('Aperçu uniquement · empreinte de confiance manquante.'))
+        self.say(tr('Vérifier la carte et la face. UGS doit être fermé.') if ok else tr('Aperçu uniquement · empreinte de confiance manquante.'))
         self.results.hide()
+        self.pauses.hide()
         self.archive_result.hide()
 
     def prepare(self):
@@ -484,45 +861,48 @@ class App(Gtk.Window):
         def checked(result):
             device,error=result
             if error is not None:
-                self.status.set_text(tr(error))
+                self.say(tr(error),'bad')
                 self.question(tr('Préparation bloquée'),tr(error))
                 return
-            self.status.set_text(tr('Vérifier la carte et la face. UGS doit être fermé.'))
-            self.port_note.set_text(settings.summary(device))
+            self.say(tr('Vérifier la carte et la face. UGS doit être fermé.'))
+            self.show_port(device)
             if device.state=='denied' and prefs.current['prompt']:
                 def after(text):
-                    self.status.set_text(text)
+                    self.say(text)
                     self.poll_port()
                 settings.request(self,device,after)
                 return
             if device.state in ('denied','busy','multiple','invalid'):
-                self.status.set_text(settings.summary(device))
+                self.say(settings.summary(device),'warn')
                 return
-            if device.state!='ready' and not self.ask(settings.summary(device)+'\n'+tr('Ouvrir hors connexion, sans palpage ?')):
-                return
-            self.launch()
+            self.launch(device)
 
         self.task(inspect_launch,checked,tr('Vérification du port…'))
 
-    def launch(self):
+    def launch(self,device=None):
         board,face=self.board.get_active_id(),self.face.get_active_id()
         msg=tr('Confirmer la fin de la face A, le retournement et le nouveau repère.') if face=='b' else tr('Confirmer la carte et le repère de la face A.')
         if self.pin not in core.PINS or core.identity is None:msg+=' '+tr('Capture seule, sans correction.')
         title=tr('Préparer la face {}').format(face.upper())
-        details=board+' · '+self.grid.get_text()+'\n\n'+msg+'\n'+tr('Face vierge, sonde sur outil. UGS fermé. Un relevé neuf sera nécessaire.')+'\n\n'+tr('UndA va appliquer le profil et ouvrir le fichier dans UGS. Aucun palpage ni usinage ne démarre ici.')
-        confirmed,controls=self.question(title,details,tr('Ouvrir UGS'),control.AGENT.is_file())
+        details=[board_name(board)+' · '+self.grid.get_text(),
+                 msg+' '+tr('Face vierge, sonde sur outil. UGS fermé. Un relevé neuf sera nécessaire.')]
+        if device and device.state!='ready':
+            details.append(settings.summary(device)+'. '+tr('UGS s’ouvrira hors connexion : palpage impossible pour le moment.'))
+        details.append(tr('UndA va appliquer le profil et ouvrir le fichier dans UGS. Aucun palpage ni usinage ne démarre ici.'))
+        confirmed,controls=self.question(title,'\n\n'.join(details),tr('Ouvrir UGS'),control.AGENT.is_file())
         if not confirmed:
-            self.status.set_text(tr('Préparation annulée'))
+            self.say(tr('Préparation annulée'))
             return
         self.poll_power()
         if self.low_power:
-            self.status.set_text(tr('Préparation bloquée · batterie faible'))
+            self.say(tr('Préparation bloquée · batterie faible'),'warn')
             return
         self.results.hide()
+        self.pauses.hide()
         self.archive_result.hide()
         self.folder=None
         def notify(text):
-            GLib.idle_add(self.status.set_text,tr(text))
+            GLib.idle_add(self.progress,text)
         def show_folder(folder):
             self.folder=folder
             self.results.set_label(tr('Ouvrir la session'))
@@ -533,10 +913,13 @@ class App(Gtk.Window):
             low=status.lower()
             if not ok and any(word in low for word in ('qualite','qualité','points suspects','refus')):
                 text+=tr(' · Aucun G-code généré : relevé refusé par le contrôle qualité.')
-            self.status.set_text(text)
+            self.say(text,'ok' if ok else 'bad')
+            self.gauge.hide()
             self.results.set_label(tr('Ouvrir les résultats') if ok else tr('Ouvrir la session'))
             self.results.show()
             self.archive_result.set_visible(ok and (self.folder/'publication.json').is_file())
+            self.pauses.hide()
+            if ok:self.say(text+self.next_step(),'ok')
             if not ok and not self.stop.is_set():
                 self.question(tr('Session UGS interrompue'),tr(status))
         self.task(lambda:session.execute(self.pin,board,face,notify,self.stop,controls,
@@ -551,7 +934,7 @@ class App(Gtk.Window):
             path=Path(core.read(folder/'publication.json')['path'])
             results.archive_current(path.parent,folder.name)
             self.archive_result.hide()
-            self.status.set_text(tr('Correction archivée.'))
+            self.say(tr('Correction archivée.'))
         except (OSError,ValueError,KeyError) as exc:
             self.question(tr('Action refusée'),tr(str(exc)))
 
@@ -581,11 +964,13 @@ class App(Gtk.Window):
                     return
             reveal(target.parent if target else self.folder)
         except (OSError,GLib.Error):
-            self.status.set_text(tr('Ouverture du dossier refusée'))
+            self.say(tr('Ouverture du dossier refusée'))
 
     def sessions(self):
         d=Gtk.Dialog(title=tr('Sessions locales'),transient_for=self,modal=True)
-        d.set_default_size(570,380)
+        d.set_default_size(610,400)
+        d.get_content_area().set_border_width(12)
+        d.get_content_area().set_spacing(12)
         d.add_button(tr('Fermer'),Gtk.ResponseType.CLOSE)
         d.add_button(tr('Retours ZIP'),1)
         d.add_button(tr('Dossier'),2)
@@ -596,7 +981,8 @@ class App(Gtk.Window):
         for folder,info,state in entries:
             row=box(gap=4)
             row.set_border_width(10)
-            row.add(label(folder.name[:15]+'   '+info['board']+' / '+info['face'].upper(),'badge'))
+            row.add(label(folder.name[6:8]+'/'+folder.name[4:6]+'/'+folder.name[:4]+'  '+folder.name[9:11]+':'+folder.name[11:13]
+                          +'  ·  '+board_name(info['board'])+' · '+tr('Face')+' '+info['face'].upper(),'step'))
             row.add(label(tr(state['phase'])))
             items.add(row)
         pane=Gtk.ScrolledWindow()
@@ -613,4 +999,4 @@ class App(Gtk.Window):
             folder,info,_=entries[pos]
             if answer==2:reveal(folder)
             if answer==3:self.import_file(core.DATA/'kits'/info['pin']/'source.zip',info)
-            if answer==4:self.task(lambda:session.archive(folder),lambda p:self.status.set_text(tr('Retour vérifié · ')+p.name),tr('Export local…'))
+            if answer==4:self.task(lambda:session.archive(folder),lambda p:self.say(tr('Retour vérifié · ')+p.name),tr('Export local…'))

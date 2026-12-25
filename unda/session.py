@@ -15,7 +15,7 @@ def archive(folder):
             for p in sorted(folder.rglob('*')):
                 rel=p.relative_to(folder)
                 if not (str(rel) in ('session.json','etat.json','suivi.log','palpage-source.json','publication.json','session-result.json') or rel.parts[0] in ('mesures','mesures-locales')
-                        or p.name.startswith(('traite-fin-ugs-','publication-','palpage-incomplet-','palpage-controle-')) or 'GRAVURE_ADAPTATIVE' in rel.parts or '_CONTOUR_SURFACE_CONTROLE_OPERATEUR.' in p.name):
+                        or p.name.startswith(('traite-fin-ugs-','publication-','palpage-incomplet-','palpage-controle-','ugs-')) or 'GRAVURE_ADAPTATIVE' in rel.parts or '_CONTOUR_SURFACE_CONTROLE_OPERATEUR.' in p.name):
                     continue
                 core.require(not p.is_symlink() and p.resolve().is_relative_to(folder.resolve()),'Lien refusé')
                 if not p.is_file():
@@ -54,8 +54,13 @@ def execute(pin,board,face,notify,stop,controls=False,ready=lambda folder:None,w
         ok=False
     core.save(state,{'phase':status,'ok':ok})
     notify('Vérification du retour local…')
-    result=archive(folder)
-    core.save(state,{'phase':status,'ok':ok,'retour':result.name})
+    try:
+        name=archive(folder).name
+    except Exception:
+        # The verdict and the measurements stay valid without their ZIP copy.
+        name=None
+        notify('Retour ZIP non créé. Les mesures restent dans le dossier de session.')
+    core.save(state,{'phase':status,'ok':ok,'retour':name})
     return folder,status,ok
 
 def recent():

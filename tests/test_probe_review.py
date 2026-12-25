@@ -1,4 +1,6 @@
+import isolation
 import unittest
+import unda.probe_review as _review
 from unda.probe_review import Review, suspects
 
 class ReviewTest(unittest.TestCase):
@@ -39,3 +41,29 @@ class ReviewTest(unittest.TestCase):
         self.assertEqual(review.evaluate(spike,quality)[0],'suspect')
         self.assertEqual(review.evaluate(clean,quality)[0],'repeat')
         self.assertEqual(review.evaluate(clean,quality)[0],'confirmed')
+
+class Tolerance006Test(unittest.TestCase):
+    """Seuil de revue porté à 0,06 mm le 23 décembre 2026."""
+
+    def test_threshold_is_six_hundredths(self):
+        import unda.probe_review as review
+        self.assertAlmostEqual(review.TOLERANCE_MM, 0.06)
+        self.assertAlmostEqual(review.CONFIRMATION_TOLERANCE_MM, 0.04)
+
+    def test_local_delta_00435_is_no_longer_refused(self):
+        # Cas réel X76 Y-78 : écart 0,0435 mm, qui bloquait avec 0,04.
+        values={(float(x),float(y)): 0.0 for x in range(4) for y in range(4)}
+        values[(1.0,1.0)] = 0.0435
+        # pas isolé aux bords, on vérifie la détection par la revue
+        self.assertEqual(suspects(values), {})
+        control=Review()
+        quality=dict(status='PASS', worst_nodes=[])
+        self.assertEqual(control.evaluate(values, quality)[0], 'accepted')
+
+    def test_real_pikes_still_refused(self):
+        for delta in (0.064, 0.084, 0.1025, 0.15):
+            values={(float(x),float(y)): 0.0 for x in range(4) for y in range(4)}
+            values[(1.0,1.0)] = delta
+            with self.subTest(delta=delta):
+                self.assertIn((1.0,1.0), suspects(values))
+                self.assertEqual(Review().evaluate(values, dict(status='PASS', worst_nodes=[]))[0], 'suspect')

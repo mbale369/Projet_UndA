@@ -41,6 +41,18 @@ def match_loaded(path, sources):
     return None, None
 
 
+def is_published_copper(path, marker):
+    """The published file, or its variant with planned pauses."""
+    from .checkpoints import SUFFIX
+    name, sha = path.name, core.digest(path)
+    if name.endswith(SUFFIX):
+        plan = core.read(path.with_suffix('.json'))
+        if plan.get('schema') != 'unda.checkpoints.v1' or plan.get('output_sha256') != sha:
+            return False
+        name, sha = plan.get('source'), plan.get('source_sha256')
+    return bool(name) and name == marker.get('copper_file') and sha == marker.get('copper_sha256')
+
+
 def archive_current(face, expected=None, completed=None):
     current = face / 'GRAVURE_ADAPTATIVE'
     with log_guard(face / 'publication.log'):
@@ -51,8 +63,7 @@ def archive_current(face, expected=None, completed=None):
         if completed is not None:
             marker=core.read(current / 'unda-publication.json')
             core.require(completed.resolve().is_relative_to(current.resolve())
-                         and completed.name==marker.get('copper_file') and completed.is_file()
-                         and core.digest(completed)==marker['copper_sha256'],
+                         and completed.is_file() and is_published_copper(completed, marker),
                          'La fin UGS ne correspond pas à la correction courante.')
         destination = _archive(face, current)
         if destination is not None:

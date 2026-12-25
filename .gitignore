@@ -8,3 +8,7 @@ engine/
 *.ngc
 *.gcode
 /archives/
+# Dépôt public : photos d'atelier et pages internes restent locales.
+docs/photo_*
+docs/analyse-*.html
+docs/production-*.html

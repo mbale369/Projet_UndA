@@ -3,7 +3,13 @@ set -eu
 umask 077
 cd "$(dirname "$(readlink -f "$0")")"
 [ "$(id -u)" != 0 ] || { echo "Lancer comme utilisateur ordinaire."; exit 1; }
-if test -f SHA256SUMS; then sha256sum -c --quiet SHA256SUMS; fi
+if test -f SHA256SUMS; then
+  sha256sum -c --quiet SHA256SUMS
+  # An added file has no checksum: refuse it instead of installing it.
+  listed=$(cut -c67- SHA256SUMS | LC_ALL=C sort)
+  present=$(find . ! -type d ! -path ./SHA256SUMS | cut -c3- | LC_ALL=C sort)
+  [ "$listed" = "$present" ] || { echo "Fichier ajouté ou manquant dans le paquet. Extraire de nouveau le ZIP."; exit 1; }
+fi
 /usr/bin/python3 -IB - <<'PY'
 import sys,gi
 if sys.version_info < (3,10): raise SystemExit('Python système 3.10+ requis')
@@ -19,7 +25,7 @@ entry="$HOME/.local/share/applications/unda.desktop"
 # Only redirect unmodified, inactive launchers. Never alter the active target.
 redirect_legacy() {
   current=$(readlink -f "$bin")
-  for version in 1.0.0 1.1.0 1.1.1 1.1.2 1.2.0 1.2.1 1.3.0 1.3.1 1.3.2 1.3.3 1.3.4 1.3.5 1.3.6 1.3.7 1.3.8 1.3.8-controle-palpage 1.3.9-palpage-local 1.4.0 1.4.1 1.4.2 1.5.0; do
+  for version in 1.0.0 1.1.0 1.1.1 1.1.2 1.2.0 1.2.1 1.3.0 1.3.1 1.3.2 1.3.3 1.3.4 1.3.5 1.3.6 1.3.7 1.3.8 1.3.8-controle-palpage 1.3.9-palpage-local 1.4.0 1.4.1 1.4.2 1.5.0 1.5.1 1.5.2 1.6.0 1.6.1 1.6.2 1.6.3 1.6.4 1.6.5 1.6.6 1.6.7 1.6.8 1.6.9; do
     folder="$HOME/.local/lib/unda/$version"
     legacy="$folder/UndA"
     [ ! -L "$folder" ] && [ -f "$legacy" ] && [ ! -L "$legacy" ] || continue
@@ -44,7 +50,7 @@ fi
 upgrade=no
 if [ "${1:-}" = --upgrade ]; then
   case "$(readlink "$bin")" in
-    "$HOME/.local/lib/unda/1.0.0/UndA"|"$HOME/.local/lib/unda/1.1.0/UndA"|"$HOME/.local/lib/unda/1.1.1/UndA"|"$HOME/.local/lib/unda/1.1.2/UndA"|"$HOME/.local/lib/unda/1.2.0/UndA"|"$HOME/.local/lib/unda/1.2.1/UndA"|"$HOME/.local/lib/unda/1.3.0/UndA"|"$HOME/.local/lib/unda/1.3.1/UndA"|"$HOME/.local/lib/unda/1.3.2/UndA"|"$HOME/.local/lib/unda/1.3.3/UndA"|"$HOME/.local/lib/unda/1.3.4/UndA"|"$HOME/.local/lib/unda/1.3.5/UndA"|"$HOME/.local/lib/unda/1.3.6/UndA"|"$HOME/.local/lib/unda/1.3.7/UndA"|"$HOME/.local/lib/unda/1.3.8/UndA"|"$HOME/.local/lib/unda/1.3.8-controle-palpage/UndA"|"$HOME/.local/lib/unda/1.3.9-palpage-local/UndA"|"$HOME/.local/lib/unda/1.4.0/UndA"|"$HOME/.local/lib/unda/1.4.1/UndA"|"$HOME/.local/lib/unda/1.4.2/UndA"|"$HOME/.local/lib/unda/1.5.0/UndA")
+    "$HOME/.local/lib/unda/1.0.0/UndA"|"$HOME/.local/lib/unda/1.1.0/UndA"|"$HOME/.local/lib/unda/1.1.1/UndA"|"$HOME/.local/lib/unda/1.1.2/UndA"|"$HOME/.local/lib/unda/1.2.0/UndA"|"$HOME/.local/lib/unda/1.2.1/UndA"|"$HOME/.local/lib/unda/1.3.0/UndA"|"$HOME/.local/lib/unda/1.3.1/UndA"|"$HOME/.local/lib/unda/1.3.2/UndA"|"$HOME/.local/lib/unda/1.3.3/UndA"|"$HOME/.local/lib/unda/1.3.4/UndA"|"$HOME/.local/lib/unda/1.3.5/UndA"|"$HOME/.local/lib/unda/1.3.6/UndA"|"$HOME/.local/lib/unda/1.3.7/UndA"|"$HOME/.local/lib/unda/1.3.8/UndA"|"$HOME/.local/lib/unda/1.3.8-controle-palpage/UndA"|"$HOME/.local/lib/unda/1.3.9-palpage-local/UndA"|"$HOME/.local/lib/unda/1.4.0/UndA"|"$HOME/.local/lib/unda/1.4.1/UndA"|"$HOME/.local/lib/unda/1.4.2/UndA"|"$HOME/.local/lib/unda/1.5.0/UndA"|"$HOME/.local/lib/unda/1.5.1/UndA"|"$HOME/.local/lib/unda/1.5.2/UndA"|"$HOME/.local/lib/unda/1.6.0/UndA"|"$HOME/.local/lib/unda/1.6.1/UndA"|"$HOME/.local/lib/unda/1.6.2/UndA"|"$HOME/.local/lib/unda/1.6.3/UndA"|"$HOME/.local/lib/unda/1.6.4/UndA"|"$HOME/.local/lib/unda/1.6.5/UndA"|"$HOME/.local/lib/unda/1.6.6/UndA"|"$HOME/.local/lib/unda/1.6.7/UndA"|"$HOME/.local/lib/unda/1.6.8/UndA"|"$HOME/.local/lib/unda/1.6.9/UndA")
       old=$(dirname "$(readlink "$bin")");;
     *) echo "Lanceur non reconnu"; exit 1;;
   esac

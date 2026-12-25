@@ -5,6 +5,7 @@ n'exécutait pas `continue`, si bien qu'un relevé suspect déclenchait quand m�
 la gravure adaptative (premier palpage réel) et qu'un relevé accepted levait
 KeyError('accepted') avant la génération (deuxième palpage réel).
 """
+import isolation
 import io
 import tempfile
 import threading
@@ -68,6 +69,7 @@ class ScanOutcomeTests(unittest.TestCase):
             except ValueError as exc:
                 return {'refused': str(exc)}
 
+    @unittest.skipUnless(core.identity, 'moteur FIKA requis')
     def test_first_clean_scan_is_accepted_and_called(self):
         """Un relevé propre (accepted) doit appeler process, sans KeyError."""
         calls = []
@@ -80,6 +82,7 @@ class ScanOutcomeTests(unittest.TestCase):
         self.assertTrue(core.read(self.folder/'etat.json')['ok'])
         self.assertEqual(len(list(self.folder.glob('palpage-controle-*.json'))), 1)
 
+    @unittest.skipUnless(core.identity, 'moteur FIKA requis')
     def test_suspect_scan_is_refused_and_never_calls_process(self):
         """Un relevé suspect ne doit pas générer de gravure adaptative."""
         calls = []
@@ -94,6 +97,7 @@ class ScanOutcomeTests(unittest.TestCase):
         self.assertTrue(list(self.folder.glob('palpage-controle-*.json')))
         self.assertTrue(list(self.folder.glob('mesures/refuse-*/releve-brut.xyz')))
 
+    @unittest.skipUnless(core.identity, 'moteur FIKA requis')
     def test_suspect_then_clean_requires_confirmation_before_process(self):
         """suspect -> repeat (refusé) -> confirmed (calcul autorisé), même suivi."""
         calls = []

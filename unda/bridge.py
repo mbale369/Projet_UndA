@@ -20,6 +20,15 @@ START_API=('check_closed','check_recoverable_lock','archive_stale_lock',
            'ugs_process_running','log_guard','validate_profile','parse_point')
 
 
+class Progress(str):
+    """Operator message carrying probe positions for the live map."""
+    def __new__(cls,text,kind,settings,nodes=(),count=0,source=None):
+        self=super().__new__(cls,text)
+        self.kind,self.settings,self.nodes=kind,settings,tuple(nodes)
+        self.count,self.source=count,source
+        return self
+
+
 def save_refused_evidence(folder, name, points, flag, quality, prepared):
     """Conserver un relevé complet refusé avec sa carte brute et sa référence."""
     from uuid import uuid4
@@ -68,7 +77,11 @@ def launcher():
                 return binary
     raise ValueError('UGS Linux 2.1.27 non reconnu. Vérifier la version et UNDA_UGS.')
 
-def preflight(settings, recover=False):
+def fika_correction(folder):
+    info=folder/'session.json'
+    return identity is not None and info.is_file() and read(info).get('pin') in PINS
+
+def preflight(settings, recover=False, corrected=False):
     check_installation()
     if recover:
         start.check_recoverable_lock(LOCK)
@@ -95,6 +108,10 @@ def preflight(settings, recover=False):
     require(kit_zero==0 and set(clean)==set(applied),'Schéma AutoLevel UGS incompatible')
     for axis in 'abc':
         applied['autoLevelProbeOffset'][axis]=old['autoLevelProbeOffset'].get(axis,float('nan'))
+    if corrected:
+        # FIKA writes the height into the file. UGS must not add it a second time.
+        # The UGS surface scanner itself does not read this option.
+        applied['applyToGcode']=False
     config['autoLevelSettings']=applied
     return binary,before,config
 
@@ -193,11 +210,18 @@ def capture_startup(proc):
 def archive_finished(folder, notify):
     from . import results
     changed=False
-    known={Path(read(p)['path']) for p in folder.glob('publication-*.json')}
-    for event in folder.glob('fin-ugs-*.json'):
-        path=Path(read(event)['path'])
-        target=next((p for p in known if path.is_relative_to(p)),None)
+    events=list(folder.glob('fin-ugs-*.json'))
+    if not events:return False
+    known=set()
+    for record in folder.glob('publication-*.json'):
         try:
+            known.add(Path(read(record)['path']))
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    for event in events:
+        try:
+            path=Path(read(event)['path'])
+            target=next((p for p in known if path.is_relative_to(p)),None)
             destination=results.archive_current(target.parent,folder.name,completed=path) if target else None
             if destination:
                 save(event,dict(path=str(path),archive=True))
@@ -212,15 +236,52 @@ def archive_finished(folder, notify):
                         save(publication,info)
                 notify('Fin UGS confirmée · correction archivée.')
                 changed=True
-        except (OSError, ValueError, KeyError):
+        except (OSError, ValueError, KeyError, TypeError):
             notify('Fin UGS détectée · archivage refusé, vérifier la correction courante.')
-        event.rename(event.with_name('traite-'+event.name))
+        try:
+            event.rename(event.with_name('traite-'+event.name))
+        except OSError:
+            # Unwritable folder: stop here, the next pass retries this event.
+            break
     return changed
 
 
 def snapshot(folder):
     from .session import archive
     return archive(folder)
+
+
+def try_snapshot(folder, notify):
+    """A failed return ZIP must never end the probe monitoring."""
+    try:
+        notify('Retour ZIP · '+snapshot(folder).name)
+    except Exception:
+        notify('Retour ZIP non créé · suivi du palpage poursuivi. Vérifier l’espace disque.')
+
+
+class Lines:
+    """Complete lines only. UGS may still be writing the last one."""
+    LIMIT=65536
+
+    def __init__(self, stream):
+        self.stream,self.part,self.skip=stream,b'',False
+
+    def next(self):
+        chunk=self.stream.readline(self.LIMIT+1)
+        self.part+=chunk
+        if len(self.part)>self.LIMIT:
+            self.part,self.skip=b'',True
+        if not chunk.endswith(b'\n'):
+            return None if not chunk or not self.skip else b''
+        line,self.part=self.part,b''
+        if self.skip:
+            line,self.skip=b'',False
+        return line
+
+    def rest(self):
+        """UGS is closed: its last line may lack a newline."""
+        line,self.part=self.part,b''
+        return line or None
 
 
 def tr_review(label, locations):
@@ -243,6 +304,8 @@ def follow(proc,folder,raw,s,notify,stop,stream,live=False):
     from .probe_review import Review
     from . import local_probe
     review=Review()
+    lines=Lines(stream)
+    broken=None
     review_source=None
     sources={raw: s}
     if workflow_scan:
@@ -251,8 +314,11 @@ def follow(proc,folder,raw,s,notify,stop,stream,live=False):
     def preserve(reason):
         if points:
             from uuid import uuid4
-            save(folder/f'palpage-incomplet-{uuid4().hex}.json',
-                 dict(reason=reason,source=str(active),points=points))
+            try:
+                save(folder/f'palpage-incomplet-{uuid4().hex}.json',
+                     dict(reason=reason,source=str(active),points=points))
+            except OSError:
+                notify('Relevé incomplet non enregistré. Vérifier l’espace disque.')
 
     deadline=time.monotonic()+current['timeout']
     expected=math.prod(shape(s))
@@ -261,15 +327,16 @@ def follow(proc,folder,raw,s,notify,stop,stream,live=False):
     with ExitStack() as files, (folder/'suivi.log').open('x') as trace:
         while True:
             if continuous and archive_finished(folder,notify):
-                notify('Retour ZIP · '+snapshot(folder).name)
+                try_snapshot(folder,notify)
             if stop.is_set():
                 preserve('interruption')
                 if last_result:return last_result
                 raise ValueError('Suivi interrompu. La machine reste sous le contrôle d’UGS.')
-            line=stream.readline(65537)
-            require(len(line)<=65536,'Ligne de journal trop longue')
-            if not line:
-                if proc.poll() is not None and closed():
+            line=lines.next()
+            ended=line is None and proc.poll() is not None and closed()
+            if ended:line=lines.rest()
+            if line is None:
+                if ended:
                     if not loaded:
                         raise ValueError(getattr(proc,'unda_reason',None) or
                             'UGS arrêté avant le chargement. Tester le lanceur seul hors machine puis vérifier le journal UGS.')
@@ -288,6 +355,7 @@ def follow(proc,folder,raw,s,notify,stop,stream,live=False):
                             require(not points,'Rotation pendant le relevé. Recommencer.')
                         stream.close()
                         stream=files.enter_context(LOG.open('rb'))
+                        lines=Lines(stream)
                         loaded=False
                         active=None
                         review_source=None
@@ -308,6 +376,7 @@ def follow(proc,folder,raw,s,notify,stop,stream,live=False):
                     raise ValueError('Le fichier actif a changé. Relevé refusé.')
                 preserve('changement de fichier')
                 points.clear()
+                broken=None
                 active=name if name in sources else None
                 active_board=None
                 if workflow_scan:
@@ -320,8 +389,9 @@ def follow(proc,folder,raw,s,notify,stop,stream,live=False):
                     loaded=True
                 if active:
                     expected=math.prod(shape(sources[active]))
-                    notify('Fichier confirmé par UGS · vérifier le repère et palper dans UGS')
                     notify(active.parent.parent.name+' · '+('A' if active.parent.name.startswith('02_') else 'B'))
+                    notify(Progress('Fichier confirmé par UGS · vérifier le repère et palper dans UGS',
+                                    'start',sources[active],source=active))
                     if continuous and local_probe.eligible(active,session['pin']):
                         notify('Face A reconnue · grille complète ou relevé local X96 à 102 / Y−52 à −44.')
                 elif workflow_scan:
@@ -330,23 +400,50 @@ def follow(proc,folder,raw,s,notify,stop,stream,live=False):
                     else:
                         notify('Suivi actif · ouvrir le fichier cuivre RAW de la face avant le palpage.')
             if trace.tell()<4*M and (match or continuous or 'SurfaceScanner' in line):
-                trace.write(line[:512])
-                trace.flush()
+                try:
+                    trace.write(line[:512])
+                    trace.flush()
+                except OSError:
+                    pass  # Copy only: UGS keeps the full log.
             if 'SurfaceScanner' not in line:
                 continue
             if not workflow_scan:
                 require(loaded,'Face non confirmée par UGS')
             if active is None:
                 continue
-            point=scans.parse_point(line)
+            try:
+                point=scans.parse_point(line)
+            except ValueError:
+                point=None
             if 'Record ' in line and point is None:
-                raise ValueError('Mesure illisible')
+                if not continuous:raise ValueError('Mesure illisible')
+                broken='Mesure illisible'
             if point:
+                if len(points)>1 and (point.x,point.y)==(points[0].x,points[0].y):
+                    # Back to the first node: the operator restarted the scan.
+                    preserve('nouveau palpage')
+                    points.clear()
+                    broken=None
                 points.append(point)
                 if len(points)>expected:
                     preserve('trop de points')
-                    raise ValueError('Trop de points')
-                notify(f'Palpage · {len(points)} / {expected}')
+                    if not continuous:raise ValueError('Trop de points')
+                    broken='Trop de points'
+                    points.clear()
+                    points.append(point)
+                notify(Progress(f'Palpage · {len(points)} / {expected}','point',sources[active],
+                                [(point.x,point.y)],len(points),active))
+            if scans.FINISH_MARKER in line and broken:
+                text=broken+' · relevé refusé, refaire le palpage. Suivi toujours actif.'
+                preserve(broken)
+                points.clear()
+                broken=None
+                try:
+                    save(folder/'etat.json',dict(phase=text,ok=False))
+                except OSError:
+                    pass
+                notify(Progress(text,'refused',sources[active],source=active))
+                continue
             if scans.FINISH_MARKER in line and points:
                 if (continuous and local_probe.eligible(active,session['pin'])
                         and local_probe.within_window(points)):
@@ -361,7 +458,7 @@ def follow(proc,folder,raw,s,notify,stop,stream,live=False):
                         notify(str(exc))
                     finally:
                         points.clear()
-                    snapshot(folder)
+                    try_snapshot(folder,notify)
                     continue
                 notify('Vérification et calcul en cours…')
                 if workflow_scan:
@@ -406,21 +503,26 @@ def follow(proc,folder,raw,s,notify,stop,stream,live=False):
                                 text+=repair_note
                             save(folder/'etat.json',dict(phase=text,ok=False,
                                  conservative_repair=prepared['repair']))
-                            notify(text)
-                            snapshot(folder)
+                            notify(Progress(text,'refused',sources[active],ordered,source=active))
+                            try_snapshot(folder,notify)
                             continue
                     last_result=process(folder,active,sources[active],points,active_board)
                     save(folder/'etat.json',dict(phase=last_result,ok=True))
-                    notify(last_result)
-                except (ValueError,OSError,KeyError) as exc:
-                    save(folder/'etat.json',dict(phase=str(exc),ok=False))
-                    notify(str(exc))
+                    notify(Progress(last_result,'done',sources[active],source=active))
+                except Exception as exc:
+                    # Refuse this scan, keep monitoring the next ones.
+                    text=str(exc) or type(exc).__name__
+                    notify(Progress(text,'refused',sources[active],source=active))
+                    try:
+                        save(folder/'etat.json',dict(phase=text,ok=False))
+                    except OSError:
+                        pass
                 finally:
                     points.clear()
-                notify('Retour ZIP · '+snapshot(folder).name)
+                try_snapshot(folder,notify)
 
 def run(folder,raw,settings,notify,stop,controls=False):
-    binary,before,config=preflight(settings,recover=True)
+    binary,before,config=preflight(settings,recover=True,corrected=fika_correction(folder))
     with start.log_guard(LOG), LOG.open('rb') as stream:
         stream.seek(0,2)
         archived=start.archive_stale_lock(LOCK)

@@ -1,67 +1,97 @@
-"""System appearance with explicit graphite and light overrides."""
-from gi.repository import Gio, Gtk
+"""X-Ray Black 3.0 for GTK 3: one stylesheet, two token sets.
+
+Stable legend, always paired with a sign or a word:
+amber = action, jade = measured or ready, copper = problem, titanium = structure.
+"""
+from string import Template
+from gi.repository import Gio
 from .preferences import current
 
-# GTK can keep a dark notebook stack, even when the dialog background is light.
-# Define both sides of each foreground/background pair, including nested nodes.
-LIGHT=b"""
-#unda-dialog, #unda-dialog > box, #unda-body {background-color:#dfe2e0; background-image:none;}
-#unda-dialog #message, #unda-dialog #title, #unda-dialog checkbutton label {color:#17242c;}
-#unda-dialog #fine {color:#273b46;}
+DARK=dict(bg='#101011',glow='#2b2b2d',surface='#1b1b1d',alt='#232325',raised='#2c2c2e',border='#3a3a3c',
+    control='#7c7c7a',text='#e8e6df',muted='#b9b9b5',titanium='#adb8c1',strong='#f2f5f7',
+    action='#d8a45d',hover='#e6b878',ink='#1a1206',ok='#7fcdb5',warn='#e9bd80',bad='#eba891',
+    plate='#a6b0ab',shade='#000000')
+LIGHT=dict(bg='#efede7',glow='#fbfaf7',surface='#fbfaf7',alt='#f3f1eb',raised='#e6e3db',border='#d3d0c7',
+    control='#7d7a72',text='#1b1b1d',muted='#4c4b46',titanium='#56616a',strong='#1b1b1d',
+    action='#744709',hover='#5f3a08',ink='#fffaf0',ok='#165443',warn='#6b400a',bad='#823018',
+    plate='#8d9893',shade='#3c3424')
 
-window,dialog,headerbar,actionbar,notebook header {
-    background:#cbd1d3; color:#17242c; border-color:#839197; box-shadow:none;
-}
-notebook,notebook stack,notebook stack > grid,viewport,list,row,treeview,
-menu,menuitem,popover,popover.background,infobar {
-    background:#dfe2e0; color:#17242c; border-color:#879498;
-}
-window > scrolledwindow > viewport {background:transparent;}
-label,headerbar label,notebook tab label,dialog label,checkbutton label,
-combobox cellview,combobox arrow,spinbutton button,button image,menuitem label {
-    color:#17242c; text-shadow:none; -gtk-icon-shadow:none; opacity:1;
-}
-#badge {color:#193e5e; font-size:13px;}
-#warning {color:#522905; font-size:16px;}
-#fine {color:#273b46; font-size:15px;}
-#panel {background:#dfe2e0; border-color:#94a1a5;}
-notebook header tabs tab {background:transparent; box-shadow:none;}
-notebook header tabs tab:checked {background:#dfe2e0; box-shadow:inset 0 -3px #204f70;}
-notebook header tabs tab:checked label {color:#183951; font-weight:bold;}
-button,combobox button,spinbutton,entry,spinbutton button {
-    background:#e7e9e6; color:#17242c; border:1px solid #63747b;
-    box-shadow:none; text-shadow:none; caret-color:#17242c;
-}
-entry placeholder,entry:disabled,spinbutton:disabled {color:#384b55; opacity:1;}
-button:hover,combobox button:hover,spinbutton button:hover,menuitem:hover,
-row:hover,notebook header tabs tab:hover {background:#c6d7df; color:#17242c;}
-button:active,combobox button:checked,row:selected,row:selected:hover,
-treeview:selected,menuitem:selected,menuitem:disabled {background:#b6cdd8; color:#14232c;}
-row:selected label,row:selected #fine,row:selected #badge,menuitem:hover label {color:#14232c;}
-button:focus,entry:focus,spinbutton:focus,combobox button:focus,checkbutton:focus,
-row:focus,notebook tab:focus {
-    outline:2px solid #174d72; outline-offset:2px; border-color:#174d72;
-}
-checkbutton check {background:#e7e9e6; border:1px solid #546873; color:#17242c;}
-checkbutton check:checked,selection {background:#214d6c; color:#f4f6f4;}
-#drop {background:#d1dee3; border:1px dashed #3d5d6c;}
-#drop:hover {background:#c2d5dd;}
-#drop:focus {border-color:#174d72; box-shadow:0 0 0 2px #a86d25;}
-#status {color:#183951;}
-#port_note {color:#273b46;}
-#action {background:#224b69; border-color:#173c56;}
-#action:hover {background:#173b57;}
-#action:active {background:#122f46;}
-#action label {color:#f4f6f4;}
-button:disabled,#action:disabled,combobox button:disabled {
-    background:#cbd1d3; opacity:1; border-color:#7a8a90; border-style:dashed;
-}
-button:disabled label,#action:disabled label,button:disabled image {
-    color:#394c55; opacity:1;
-}
-tooltip,tooltip.background {background:#233843;}
-tooltip label {color:#f4f6f4;}
-"""
+# Themes such as Yaru-dark style nested nodes themselves. Every foreground is
+# therefore paired with its background, on the node that paints it.
+CSS=Template("""
+window,dialog,messagedialog {background-color:$bg; background-image:radial-gradient(ellipse at top left,$glow,$bg 72%); color:$text;}
+scrolledwindow,viewport,stack,.plain {background:transparent; border:none;}
+decoration {border-radius:12px 12px 0 0;}
+headerbar,actionbar {background:$surface; color:$text; border-color:$border; box-shadow:none;}
+label {color:$text; font-size:15px; text-shadow:none; opacity:1;}
+#brand {font-size:25px; font-weight:bold;}
+#badge {color:$muted; font-size:13px; font-weight:bold;}
+#title {color:$strong; font-size:20px; font-weight:bold;}
+#fine,#port_note {color:$muted; font-size:14px;}
+#step {color:$strong; font-size:15px; font-weight:bold;}
+#warning {color:$warn; font-size:14px;}
+#status {color:$text; font-size:15px;}
+.ok label,label.ok {color:$ok;} .warn label,label.warn {color:$warn;} .bad label,label.bad {color:$bad;}
+
+#panel,.card {background-color:$surface; background-image:linear-gradient(150deg,$alt,$surface 46%); border:1px solid $border; border-radius:14px; padding:16px;}
+.pill {background:$surface; border:1px solid $border; border-radius:16px; padding:5px 13px;}
+.notice {background:$surface; border:1px solid $border; border-left:4px solid $titanium; border-radius:10px; padding:10px 14px;}
+.notice.ok {border-left-color:$ok;} .notice.warn {border-left-color:$action;} .notice.bad {border-left-color:$bad;}
+
+button,combobox button,menubutton button {background:$surface; background-image:none; color:$text; border:1px solid $control; border-radius:9px; padding:8px 14px; min-height:22px; box-shadow:none; text-shadow:none; -gtk-icon-shadow:none;}
+button label,combobox cellview,combobox arrow,button image {color:$text;}
+button:hover,combobox button:hover {background:$raised;}
+button:active,combobox button:checked {background:$border;}
+button:disabled,button:disabled label,button:disabled image {color:$muted; opacity:1;}
+button:disabled {background:$surface; border:1px dashed $control;}
+button:focus,entry:focus,spinbutton:focus,combobox button:focus,switch:focus,row:focus,notebook tab:focus {outline:2px solid $action; outline-offset:2px;}
+#ghost {background:transparent; border-color:transparent;} #ghost:hover {background:$raised;}
+#action {background:$action; border-color:$action;} #action label {color:$ink; font-weight:bold;}
+#action:hover {background:$hover; border-color:$hover;}
+#action:disabled {background:$surface; border:1px dashed $control;} #action:disabled label {color:$muted;}
+#drop {background:$alt; border:1px dashed $control; padding:12px;} #drop:hover {background:$raised; border-color:$action;}
+.segments button {border-radius:0; margin:0;} .segments button:first-child {border-radius:9px 0 0 9px;}
+.segments button:last-child {border-radius:0 9px 9px 0;} .segments button:only-child {border-radius:9px;}
+.segments button:checked {background:$raised; border-color:$action; box-shadow:inset 0 -3px $action;}
+.segments button:checked label {color:$strong; font-weight:bold;}
+
+entry,spinbutton,spinbutton entry {background:$bg; color:$text; border:1px solid $control; border-radius:9px; box-shadow:none; text-shadow:none; caret-color:$text; min-height:36px;}
+spinbutton entry {border:none;} entry {padding:0 11px;}
+spinbutton button {background:$surface; border:none; border-left:1px solid $border; border-radius:0; padding:0 12px;}
+entry selection,label selection {background:$action; color:$ink;}
+switch {background:$raised; border:1px solid $control; border-radius:16px; color:$text; font-size:12px;}
+switch slider {background:$titanium; border:1px solid $control; border-radius:50%; min-width:22px; min-height:22px; box-shadow:none;}
+switch:checked {background:$action; border-color:$action; color:$ink;} switch:checked slider {background:$surface; border-color:$action;}
+switch image {color:inherit;} switch:focus {box-shadow:none;}
+progressbar trough {background:$raised; border:none; border-radius:6px; min-height:7px;}
+progressbar progress {background:$ok; border:none; border-radius:6px; min-height:7px;}
+
+notebook,notebook > stack,notebook > stack > * {background:transparent; border:none;}
+notebook > header {background:transparent; border:none; border-bottom:1px solid $border; padding:0;}
+notebook > header tab {background:transparent; border:none; box-shadow:none; padding:9px 14px;}
+notebook > header tab label {color:$muted; font-weight:normal;}
+notebook > header tab:hover {background:$raised;}
+notebook > header tab:checked {box-shadow:inset 0 -3px $action;}
+notebook > header tab:checked label {color:$strong; font-weight:bold;}
+list,row {background:transparent; color:$text;}
+row {border-bottom:1px solid $border; padding:4px;} row:hover {background:$alt;}
+row:selected,row:selected:hover {background:$raised; box-shadow:inset 3px 0 $action;} row:selected label {color:$strong;}
+menu,popover,popover.background,.context-menu {background:$surface; color:$text; border:1px solid $border;}
+menuitem {background:transparent; color:$text; padding:8px 12px;} menuitem label {color:$text;}
+menuitem:hover {background:$raised;} menuitem:hover label {color:$strong;}
+treeview,textview,textview text {background:$surface; color:$text;}
+scrollbar {background:transparent; border:none;} scrollbar slider {background:$control; border-radius:6px; min-width:6px; min-height:6px;}
+tooltip,tooltip.background {background:$raised; border:1px solid $border;} tooltip label {color:$text;}
+""")
+
+
+def tokens(is_light):
+    return LIGHT if is_light else DARK
+
+
+def css(is_light):
+    return CSS.substitute(tokens(is_light)).encode()
+
 
 def desktop():
     source=Gio.SettingsSchemaSource.get_default()

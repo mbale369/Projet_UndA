@@ -1,3 +1,86 @@
+# UndA 1.6.10 — 25 décembre 2026, audit de sécurité
+
+Attaques menées dans un compte temporaire, avec un faux UGS. Aucune machine ni aucun port utilisés.
+
+| Attaque | Avant | 1.6.10 |
+|---|---|---|
+| Module précompilé falsifié dans `engine/__pycache__` | exécuté | ignoré |
+| Module ajouté dans `engine/` (`argparse.py`) | exécuté | ignoré |
+| Fichier ajouté dans le paquet, sommes de contrôle inchangées | installé | installation refusée |
+| Annuaire ZIP de 27 Mo (540 000 entrées) | 4,3 s et 159 Mo de mémoire | refusé avant lecture |
+| Kit mal formé | refusé, message technique | refusé, message lisible |
+| Kit signé demandant Z−1000 ou une vitesse excessive | accepté | refusé (Z ±10 mm, 100 et 2000 mm/min) |
+| Fichier `/tmp` à ligne géante | diagnostic ralenti de 5 s | lignes et tailles bornées |
+| Nom du compte dans les journaux du diagnostic | copié | remplacé par `~` |
+
+Déjà bloqués avant l'audit : chemins qui sortent du dossier, liens et tubes dans un ZIP, bombe de décompression, signature fausse ou copiée d'un autre kit, kit non signé, mesure `nan`, infinie ou hors limites, réponses truquées de la liaison UGS, Play sur un état périmé, lien piégé sur la clé.
+
+Limites : un programme lancé sous le même compte Linux peut modifier UndA lui-même. Un paquet et ses sommes de contrôle remplacés ensemble sur la clé ne sont pas détectés, faute de signature. Le contenu des dépôts tiers et du site FIKA n'a pas été attaqué. Tests : `tests/test_security.py`.
+
+# UndA 1.6.9 — 25 décembre 2026
+
+Lot 13 `015_CAP041_BOMBE_S180_2PASSES` (V2 et V3) reconnu. Parcours du lot 12, formule `V2_BOW_015_CAP041` : l'ajout croît avec la hauteur lissée du bombé, plancher 0,10 mm si la plaque est vraiment bombée, 0,26 mm à partir de 0,20 mm de bombé. Jamais moins que la formule précédente, plafond total inchangé à 0,41 mm. Les anciens lots donnent un résultat identique sur 13 relevés réels.
+
+Relevé de la face B du 4 octobre (horloge du PC d'atelier), avant puis après : minimum 0,17 puis 0,26 mm, moyenne 0,25 puis 0,35 mm, maximum 0,29 puis 0,41 mm. Calcul : aucune piste coupée jusqu'à 0,40 mm de largeur de sillon, pistes de 1,2 mm au minimum.
+
+Photo de la face B comparée au parcours : le trait X86, le moins profond (0,17 à 0,21 mm), est mal gravé. Mais deux traits distants de 3 mm (Y−17 et Y−14,5), même hauteur et même profondeur demandée (0,26 mm), ont un rendu opposé ; le mauvais a été gravé plus tard. La formule n'explique donc pas tout : fraise, pince, jeu de l'axe Z ou appui de la plaque restent à contrôler.
+
+Diagnostic : choix clé ou PC à chaque fois, clé détectée au branchement, observation de l'opérateur, fichiers envoyés par UGS comparés au fichier corrigé, profondeur par zone, ordre des dernières actions. Rejoué sur les traces réelles PINOS : quatre envois identiques au fichier corrigé.
+
+Contrôles hors machine OK. Aucun essai avec UGS ouvert, sur coupon ni avec la CNC.
+
+# UndA 1.6.8 — 25 décembre 2026
+
+Correction de hauteur : pour un kit FIKA, UndA laisse maintenant « Apply to G-code » désactivé dans UGS. Le fichier corrigé contient déjà la hauteur ; UGS ne doit pas l'ajouter une seconde fois. Le palpeur d'UGS 2.1.27 ne lit pas cette option (classes vérifiées). Les kits de capture sans moteur gardent Apply.
+
+Deux alertes en lecture seule : fichier corrigé avec Apply coché (`TWICE`), fichier cuivre brut envoyé sans correction (`RAW`). Elles sont enregistrées dans la session (`ugs-ALERTE-*.json`) et ne commandent jamais la machine.
+
+Nouveau `tools/diagnostics/diagnostic-gravure.sh` : lance l'ancien diagnostic inchangé, puis compare le fichier préparé par UGS au fichier corrigé. Appliqué aux retours PINOS, cinq gravures de face A comparables sont identiques au fichier corrigé. La face B trop légère du 25 décembre (Bus Reader V3, lot 11) a aussi reçu exactement son fichier corrigé, sans nouveau zéro après le palpage. Profondeur programmée sur la zone parcourue : 0,17 à 0,28 mm, moyenne 0,25 mm. La carte palpée est bombée (−0,02 à +0,49 mm). L'écart est donc physique : plaque qui fléchit, fraise qui remonte dans la pince ou pointe usée, à départager à l'atelier.
+
+Contrôles hors machine OK. Aucun essai avec UGS ouvert ni avec la CNC.
+
+# UndA 1.6.7 — 25 décembre 2026
+
+Arrêt de broche indépendant du disque (`unda/control.py`) : les états sont enregistrés par un fil séparé. Un disque plein ou bloqué ne coupe plus et ne retarde plus le dialogue avec UGS entre l'arrêt des axes et celui de la broche. Play reste bloqué tant que l'état PARKED n'est pas enregistré. Tests isolés des données réelles (`tests/isolation.py`), commande unique `tests/run.sh`. 92 tests unitaires, 8 faces R4 rejouées, interface et extension OK. Aucun essai matériel.
+
+Interface X-Ray Black 3.0 : une seule feuille de style et deux palettes (`unda/style.py`), ambre pour l’action, jade pour mesuré, cuivre pour un problème, toujours avec un signe ou un mot. Écran en trois étapes, carte de palpage vivante (`unda/probe_map.py`), reprise de la dernière carte en un clic, une seule confirmation avant UGS. Réglages en trois pages avec aperçu immédiat du thème. Nouveau logo.
+
+« Surveillance avec Pause et Play » est activée au départ à la demande de Kiunda, modifiable dans les réglages et à chaque lancement. Un contrôleur incompatible ou une session en lecture seule ne se termine plus par « liaison perdue ». Contraste des textes testé à 7:1 au minimum. Captures de documentation : positions simulées. Aucun essai avec UGS ni avec la machine.
+
+Bords de la grille contrôlés (`probe_review.edge_suspects`, seuil 0,07 mm) : un bord est comparé à ses voisins du bord et à la pente venant de l'intérieur ; il est suspect si les deux directions le contredisent dans le même sens. Sur 11 relevés réels PINOS (418 points de bord) : 0,030 mm au 99e centile, 0,060 mm au maximum, aucun refus nouveau. Faux contacts simulés sur ces mêmes relevés : 91 % détectés à −0,10 mm, 99,8 % à −0,15 mm, 100 % à −0,50 mm. Sous 0,07 mm, un défaut de bord peut encore passer.
+
+Suivi : ligne de journal lue pendant son écriture, mesure illisible, points en trop, calcul en erreur ou ZIP de retour impossible ne l'arrêtent plus ; seul le relevé concerné est refusé. Les parcours à pauses programmées sont archivés comme le cuivre publié, si leur empreinte correspond au manifeste.
+
+Lots FIKA : une fiche par lot dans `unda/kits.py`. Les 18 ZIP déjà reconnus donnent un résultat identique avant et après. Lot 12 ajouté (`015_CAP041_BOSS_S180_2PASSES`, V2 et V3). Rejeu synthétique des lots 11 et 12, V2 et V3 : audits PASS.
+
+Extension Java : si UndA disparaît pendant un arrêt, elle termine seule l'arrêt de la broche (12 s au plus). Elle ne lance ni pause ni reprise d'elle-même. Vérifié avec l'analyseur d'états d'UGS 2.1.27 et des états synthétiques.
+
+Pauses à 10 mm : fraise levée à Z10 avant M5 et M0, retour à la hauteur d'origine après M3. Intervalle de 2000 blocs : 8 arrêts sur la face A du Bus Reader V3, lot 12, calculée avec deux relevés réels. La pause d'un parcours ordinaire s'arrête toujours sur place, sans remontée.
+
+Diagnostic : bouton unique, ZIP relu après écriture dans `UndA-diagnostic/` sur la clé (`unda/diagnostic.py`). Testé sur clé factice : pleine, retirée, protégée, absente. Lecture des vraies données de ce poste : sessions et profil UGS inchangés.
+
+119 tests unitaires, interface, extension, lanceurs et rejeux OK. Aucun essai avec la CNC : Z10, broche et arrêt restent à qualifier hors matière.
+
+# UndA 1.6.6 — 23 décembre 2026
+
+Seuil de revue des points suspects porté de 0,04 à 0,06 mm (médiane des quatre voisins). Simulation sur 11 relevés réels PINOS : 3 relevés auparavant refusés passent (écarts 0,0435 à 0,046 mm), les 4 vrais pics (0,064 à 0,1195 mm) restent refusés. Le relevé réel 222106 (point X76 Y−78, 0,0435 mm) est désormais accepté et produit GRAVURE_ADAPTATIVE (audit PASS, max 0,3367 mm). Confirmation entre deux relevés propres conservée à 0,04 mm. Aucun essai matériel.
+
+# UndA 1.6.5 — 23 décembre 2026
+
+Reconnaissance du lot compact **0,15–0,41 bosses renforcées S180** (empreintes V2/V3), en plus des lots 0,15–0,33 S180/S200, 0,18–0,33 S200 et des précédents conservés. Le moteur local embarque `historic_cap_mm` (0,06..0,14) et la révision `V2_EDGE_SAG_BOSS_015_CAP041`. Aucun essai matériel.
+
+# UndA 1.6.4 — 23 décembre 2026
+
+Reconnaissance du lot compact **0,15–0,33 mm S180** (empreintes V2/V3), en plus du lot 0,15–0,33 S200 et des lots précédents conservés. Essais à vide/charge légère S150, S160 et S180 : GRBL a acquitté et tenu la consigne 30 s pour S180 sans alarme. Aucun essai de coupe.
+
+# UndA 1.6.3 — 23 décembre 2026
+
+Reconnaissance du lot compact **0,15–0,33 mm S200** (empreintes V2/V3), en plus des lots R4, 0,10–0,18, 0,12–0,18, 0,12–0,24, 0,12–0,24 S200 et 0,18–0,33 S200 conservés. Le moteur local embarque les profils explicites 0,15 mm (ajout 0..0,18, plafond total 0,33) et 0,18 mm (ajout 0..0,15, total 0,33). Aucun essai matériel.
+
+# UndA 1.6.2 — 23 décembre 2026
+
+Reconnaissance du lot compact **0,18–0,33 mm S200** (empreintes V2/V3), en plus des lots R4, 0,10–0,18, 0,12–0,18, 0,12–0,24 et 0,12–0,24 S200 conservés. Le moteur local embarque le profil explicite 0,18 mm (ajout 0..0,15, plafond total 0,33) et les plafonds 0,330 / 0,33010. Aucun essai matériel.
+
 
 # UndA 1.5.1 — 17 décembre 2026
 

@@ -1,3 +1,4 @@
+import isolation
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -37,7 +38,7 @@ class SettingsTests(unittest.TestCase):
             self.assertEqual(prefs.load(),(prefs.DEFAULTS,True))
 
     def test_limits(self):
-        for bad in ({'port':'/dev/sda'},{'history':101},{'timeout':20},{'theme':'pink'},{'language':'xx'},{'prompt':1}):
+        for bad in ({'port':'/dev/sda'},{'history':101},{'timeout':20},{'theme':'pink'},{'language':'xx'},{'prompt':1},{'controls':1}):
             with self.assertRaises(ValueError):prefs.validate(bad)
 
     def test_guard_invalid_settings(self):

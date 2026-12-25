@@ -3,6 +3,9 @@ from pathlib import Path
 import argparse, tempfile, shutil, hashlib, zipfile, json, os
 from unda import __version__
 
+# Atelier photos and internal reports stay in the project folder.
+PRIVATE=('__pycache__','*.pyc','*.jpg','*.jpeg','analyse-*','production-*')
+
 def sha(p):
     digest=hashlib.sha256()
     with p.open('rb') as stream:
@@ -25,7 +28,7 @@ with tempfile.TemporaryDirectory(dir=dist) as td:
     for n in ['LICENSE','README.md','main.py','UndA','install.sh']:
         shutil.copy2(base/n,root/n)
     for n in ['unda','docs']:
-        shutil.copytree(base/n,root/n,ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
+        shutil.copytree(base/n,root/n,ignore=shutil.ignore_patterns(*PRIVATE))
     shutil.copy2(base/'docs/INSTALLATION.md',root/'INSTALLATION.md')
     if args.with_engine:
         (root/'engine').mkdir()

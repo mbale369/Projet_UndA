@@ -1,3 +1,4 @@
+import isolation
 import io
 import tempfile
 import threading

@@ -54,4 +54,4 @@ for pin in pins:
                     time.sleep(.2)
             new=core.read(bridge.CONFIG)['autoLevelSettings']
             print(board,face,'loaded',bool(confirmed),'closed',bridge.closed(),'grid',core.shape(new),'diff',[k for k in s if k not in ('autoLevelProbeOffset','autoLevelProbeZeroHeight') and s[k]!=new.get(k)],flush=True)
-            assert connected and title and confirmed and bridge.closed() and all(new[k]==s[k] for k in s if k not in ('autoLevelProbeOffset','autoLevelProbeZeroHeight'))
+            assert connected and title and confirmed and bridge.closed() and all(new[k]==s[k] for k in s if k not in ('autoLevelProbeOffset','autoLevelProbeZeroHeight','applyToGcode')) and new['applyToGcode'] is False

@@ -23,6 +23,13 @@ inconnues en mode actif. Aucun envoi externe ni dépendance installée implicite
 - prepare.py : assemble le module facultatif engine/ hors Git depuis les sources FIKA de confiance.
 - dist/ : paquets locaux hors Git. install.sh : installation par utilisateur.
 - Lancer ./UndA ou ./UndA --doctor. Tests avec /usr/bin/python3 -B -m unittest discover -s tests.
+- tests/isolation.py : dossier personnel temporaire, à importer avant unda dans chaque test_*.py.
+- tests/run.sh : tous les contrôles hors machine ; deux kits R4 en option pour les rejeux et l'interface.
+- unda/style.py : palettes X-Ray Black sombre et claire ; ne pas mettre de couleur ailleurs. unda/probe_map.py : carte des points, affichage seul, aucune décision de qualité.
+- unda/kits.py : une fiche par lot FIKA (empreintes, broche, bornes). Seul fichier à compléter pour un nouveau lot.
+- unda/diagnostic.py : ZIP de diagnostic en lecture seule. Ne jamais y appeler tools/diagnostics/corriger-epaisseur-sonde.sh, qui modifie le profil UGS.
+- unda/checkpoints.py : pauses programmées à Z10. unda/probe_review.py : seuils intérieur 0,06 mm et bords 0,07 mm, réglés sur les relevés réels ; les rejouer avant tout changement.
+- unda/control.py : aucune écriture disque dans la boucle de dialogue avec UGS (fil séparé). Play attend l'enregistrement durable.
 
 ## UndA 1.1
 
@@ -36,4 +43,98 @@ Ne pas relancer le test UGS réel si un adaptateur est branché.
 
 ## Pilotage facultatif 1.3
 
-Seule exception à la règle de lecture seule pour l’application, sur demande explicite de Kiunda et activation par session, la pause et la reprise du même envoi via UGS. Aucun accès direct au port, aucune coupe lancée par UndA. Ne jamais activer le pilotage sur matériel réel pendant les tests. Sources dans unda/control.py et unda/UndaLink.java, extension locale unda/unda-link.jar reconstruite avec tests/build_link.sh. Les tests de décodage tests/LinkTest.java utilisent des états synthétiques.
+Seule exception à la règle de lecture seule pour l’application, sur demande explicite de Kiunda et confirmation à chaque lancement (interrupteur activé au départ depuis le 25 décembre 2026, réglable), la pause et la reprise du même envoi via UGS. Aucun accès direct au port, aucune coupe lancée par UndA. Ne jamais activer le pilotage sur matériel réel pendant les tests. Sources dans unda/control.py et unda/UndaLink.java, extension locale unda/unda-link.jar reconstruite avec tests/build_link.sh. Les tests de décodage tests/LinkTest.java utilisent des états synthétiques.
+
+## UndA 1.6.2 — lot FIKA 0,18–0,33 S200, 23 décembre 2026
+
+Reconnaît les deux nouvelles empreintes V2/V3 du lot compact `018_CAP033_S200`
+(profil explicite nominal 0,18 mm, ajout 0,15 mm, plafond total 0,33 mm,
+broche S200) dans `COMPACT_018_CAP033_S200_PINS`, avec libellé `0,18–0,33 · S200`
+et vérification des bornes (sag 0,10 / rampe 0,02..0,10, renfort bord 0,02, gain
+0,25, seuil 0,06, rampe boost 0,10..0,14, boost 0,012). Les anciennes empreintes
+sont conservées. Le moteur de confiance est reconstruit par `prepare.py` depuis
+les sources FIKA validées (empreintes dans `unda/engine.json`). Tests ajoutés :
+`tests/test_compact_018.py`. Installateur : versions historiques 1.5.1, 1.5.2,
+1.6.0 et 1.6.1 acceptées en `--upgrade` vers 1.6.2. Pas de nouveau stationnement
+GRBL ni de reprise après perte de position. Aucun essai matériel dans cette livraison.
+
+## UndA 1.6.3 — lot FIKA 0,15–0,33 S200, 23 décembre 2026
+
+Reconnaît les deux nouvelles empreintes V2/V3 du lot compact `015_CAP033_S200`
+(profil explicite nominal 0,15 mm, ajout 0,18 mm, plafond total 0,33 mm, broche
+S200) dans `COMPACT_015_CAP033_S200_PINS`, avec libellé `0,15–0,33 · S200` et
+vérification des bornes (formula_revision `V2_EDGE_SAG_015_CAP033`, sag 0,10 /
+rampe 0,02..0,10, renfort bord 0,02, gain 0,25, seuil 0,06, rampe boost
+0,10..0,14, boost 0,012). Le lot 0,18–0,33 et les lots précédents restent
+reconnus. Moteur de confiance reconstruit par `prepare.py` depuis FIKA.
+Tests : `tests/test_compact_015.py`. Installateur : 1.5.1 à 1.6.2 acceptés en
+`--upgrade` vers 1.6.3. Pas de nouveau stationnement GRBL ni de reprise après
+perte de position. Aucun essai matériel dans cette livraison.
+
+## UndA 1.6.4 — lot FIKA 0,15–0,33 S180, 23 décembre 2026
+
+Reconnaît les deux nouvelles empreintes V2/V3 du lot compact `015_CAP033_S180`
+(profil explicite nominal 0,15 mm, ajout 0,18 mm, plafond total 0,33 mm,
+broche S180) dans `COMPACT_015_CAP033_S180_PINS`, avec libellé `0,15–0,33 · S180`
+et contrôle `spindle_command==180`. Le lot 0,15–0,33 S200 et les précédents
+restent reconnus. Moteur de confiance reconstruit par `prepare.py` depuis FIKA.
+Tests : `tests/test_compact_015_s180.py`. Installateur : 1.5.1 à 1.6.3 acceptés
+en `--upgrade` vers 1.6.4. Pas de nouveau stationnement GRBL ni de reprise après
+perte de position. Aucun essai de coupe dans cette livraison.
+
+## UndA 1.6.5 — lot FIKA 0,15–0,41 bosses renforcées S180, 23 décembre 2026
+
+Reconnaît les deux nouvelles empreintes V2/V3 du lot compact
+`015_CAP041_BOSS_S180` (nominal 0,15 mm, `historic_cap_mm` 0,14, boost 0,08,
+ajout 0..0,26, plafond total 0,41 mm, broche S180) dans
+`COMPACT_015_CAP041_BOSS_S180_PINS`, libellé `0,15–0,41 bosses · S180`, avec
+contrôle du profil dédié (à ne pas confondre avec les lots 0,15/0,18 à boost
+0,012). Le lot 0,15–0,33 S180 et les précédents restent reconnus. Moteur de
+confiance reconstruit par `prepare.py` depuis FIKA. Tests :
+`tests/test_compact_015_boss.py`. Installateur : 1.5.1 à 1.6.4 acceptés en
+`--upgrade` vers 1.6.5. Aucun essai matériel dans cette livraison.
+
+## UndA 1.6.6 — seuil de revue des points suspects à 0,06 mm, 23 décembre 2026
+
+Le relevé réel `20261002-222106` du lot 11 était refusé par la revue UndA sur
+un écart local de 0,0435 mm à X76 Y−78 (seuil 0,04 mm), alors que le moteur
+FIKA l'avait classé WARN sans blocage. `probe_review.TOLERANCE_MM` passe de
+0,04 à 0,06 mm ; la tolérance de confirmation entre deux relevés propres reste
+`CONFIRMATION_TOLERANCE_MM = 0,04`. Tests : `tests/test_probe_review.py`
+(Tolerance006Test). Simulation sur 11 relevés réels PINOS : 3 gagnés
+(0,0435..0,046), 4 vrais pics restent refusés (0,064..0,1195). Le relevé
+222106 produit désormais GRAVURE_ADAPTATIVE (audit PASS). Installateur : 1.5.1
+à 1.6.5 acceptés vers 1.6.6. Aucun essai matériel.
+
+## UndA 1.6.7 — bords, pauses Z10 et diagnostic, 25 décembre 2026
+
+Bords de la grille contrôlés (0,07 mm), suivi résistant aux erreurs, fiche unique
+des lots avec le lot 12, fin d'arrêt de broche par l'extension, copies avec pauses
+à Z10 et diagnostic vers clé USB. Détails et limites dans `docs/ESSAIS.md`.
+Paquet léger : `python3 package.py --with-engine`, sans UGS ; `package.py` écarte
+photos et pages internes (`analyse-*`, `production-*`). Installateur : 1.0.0 à
+1.6.6 acceptées en `--upgrade`. Aucun essai matériel dans cette livraison.
+
+## UndA 1.6.8 — hauteur corrigée une seule fois, 25 décembre 2026
+
+Kits FIKA : `bridge.preflight(corrected=True)` écrit `applyToGcode=False`. Ne pas
+le remettre à True : le fichier corrigé contient déjà la hauteur. Alertes `TWICE`
+et `RAW` dans `UndaLink.heightAlert` et `control.ALERTS`, lecture seule. Le Z
+affiché par UGS n'est pas la profondeur : profondeur = hauteur du cuivre − Z.
+Diagnostic de gravure : `tools/diagnostics/diagnostic-gravure.sh`.
+
+## UndA 1.6.9 — lot 13 plaque bombée et diagnostic, 25 décembre 2026
+
+Lot `015_CAP041_BOMBE_S180_2PASSES` : bornes `bow_floor_mm` 0,10 et `bow_full_mm`
+0,20 dans `unda/kits.py`, formule dans FIKA (`experimental_relief_depth.py`), moteur
+reconstruit par `prepare.py`. Diagnostic : toujours demander clé ou PC, ne rien
+proposer pendant une coupe (`CUTTING` dans `unda/app.py`), lire les fichiers envoyés
+par UGS sans les modifier (`diagnostic.UGS_TEMP`). Limites dans `docs/ESSAIS.md`.
+
+## UndA 1.6.10 — audit de sécurité, 25 décembre 2026
+
+Le moteur s'exécute depuis les octets vérifiés (`unda/trusted.py`) : ne jamais remettre
+`engine/` dans `sys.path`. `install.sh` refuse tout fichier absent de `SHA256SUMS`.
+Bornes de sonde des kits signés dans `unda/core.py`. Attaques rejouées par
+`tests/test_security.py`. Le dépôt GitHub est public : ni photo d'atelier, ni page
+interne, ni `engine/`. Détails et limites dans `docs/ESSAIS.md`.

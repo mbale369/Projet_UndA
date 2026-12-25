@@ -1,3 +1,4 @@
+import isolation
 import tempfile,os,unittest,zipfile,threading,json,hashlib,subprocess,sys,io
 from pathlib import Path
 from unittest.mock import patch,Mock
@@ -157,6 +158,18 @@ class Cases(unittest.TestCase):
             bridge.preflight(self.s)
         self.assertEqual(core.read(self.config),{})
 
+    def test_apply_off_for_corrected_kits(self):
+        """FIKA files carry the height: UGS must not add it again."""
+        self.assertTrue(self.s['applyToGcode'])
+        self.assertTrue(bridge.preflight(self.s)[2]['autoLevelSettings']['applyToGcode'])
+        self.assertFalse(bridge.preflight(self.s,corrected=True)[2]['autoLevelSettings']['applyToGcode'])
+        self.assertTrue(self.s['applyToGcode'])
+        with patch.object(bridge,'identity',object()):
+            for pin,expected in ((next(iter(core.PINS)),True),('0'*64,False)):
+                core.save(self.root/'session.json',dict(pin=pin))
+                self.assertEqual(bridge.fika_correction(self.root),expected)
+        (self.root/'session.json').unlink()
+        self.assertFalse(bridge.fika_correction(self.root))
     def test_preflight_no_write(self):
         before=core.digest(self.config)
         _,_,conf=bridge.preflight(self.s)
@@ -180,7 +193,7 @@ class Cases(unittest.TestCase):
         self.assertFalse(core.trusted(core.digest(self.z)))
     def test_corrupt_archive(self):
         self.z.write_bytes(b'bad')
-        with self.assertRaises(zipfile.BadZipFile):core.load(self.z)
+        with self.assertRaisesRegex(ValueError,'illisible'):core.load(self.z)
     def test_incomplete_kept_no_correction(self):
         with self.assertRaises(ValueError):
             bridge.process(self.root,self.z,self.s,[bridge.scans.Point(0,0,0)])

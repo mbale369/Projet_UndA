@@ -24,21 +24,21 @@ def luminance(rgb):
     return sum(w*linear(c) for w,c in zip((0.2126,0.7152,0.0722),rgb))
 
 def assert_contrast(widget, minimum=7):
-    from collections import Counter
     top=widget.get_toplevel()
     x,y=widget.translate_coordinates(top,0,0)
     w,h=widget.get_allocated_width(),widget.get_allocated_height()
     pix=Gdk.pixbuf_get_from_window(top.get_window(),x,y,w,h)
     data=pix.get_pixels()
-    colors=Counter()
-    for row in range(h):
-        start=row*pix.get_rowstride()
-        colors.update(data[i:i+3] for i in range(start,start+w*pix.get_n_channels(),pix.get_n_channels()))
-    bg=colors.most_common(1)[0][0]
+    # Gradients have no dominant background colour: use the worst of the corners.
+    at=lambda i,j:data[j*pix.get_rowstride()+i*pix.get_n_channels():][:3]
+    corners=[at(i,j) for i in (0,w-1) for j in (0,h-1)]
     c=widget.get_style_context().get_color(widget.get_state_flags())
     fg=bytes(round(v*255) for v in (c.red,c.green,c.blue))
-    low,high=sorted(map(luminance,(fg,bg)))
-    ratio=(high+.05)/(low+.05)
+    def contrast(bg):
+        low,high=sorted(map(luminance,(fg,bg)))
+        return (high+.05)/(low+.05)
+    bg=min(corners,key=contrast)
+    ratio=contrast(bg)
     print(widget.get_name(),fg.hex(),bg.hex(),round(ratio,2))
     assert ratio>=minimum,(widget.get_name(),ratio)
 
@@ -76,12 +76,19 @@ if a.pin:
         assert_contrast(widget)
 d=settings.Preferences(a)
 shot(d,'settings')
-d.book.set_current_page(1)
+def readable(page):
+    d.book.set_current_page(page)
+    wait()
+    labels=[w for w in d.book.get_nth_page(page).get_children() if isinstance(w,Gtk.Label)]
+    assert len(labels)>=2
+    for widget in labels:assert_contrast(widget)
+readable(0)
+readable(1)
+shot(d,'probing')
+assert d.controls.get_active()
+readable(2)
 shot(d,'port')
-for row in range(3):
-    assert_contrast(d.grid.get_child_at(0,row))
 assert_contrast(d.notice)
-assert_contrast(d.prompt.get_child())
 assert_contrast(d.hint)
 d.binary.grab_focus()
 wait()
@@ -100,11 +107,22 @@ assert a.gear.get_label()=='Réglages' and a.get_title()=='UndA'
 edit('system','system')
 assert prefs.language()=='en' and a.gear.get_label()=='Settings'
 assert a.get_title()=='UndA'
+# Previewing a theme then cancelling restores the previous one.
+def preview_then_cancel():
+    dialog=next(w for w in Gtk.Window.list_toplevels() if isinstance(w,settings.Preferences))
+    dialog.theme.set_active_id('light')
+    assert a.tokens['bg']=='#efede7'
+    dialog.response(Gtk.ResponseType.CANCEL)
+edit('dark','en')
+GLib.timeout_add(250,preview_then_cancel)
+a.configure()
+assert prefs.current['theme']=='dark' and a.tokens['bg']=='#101011' and prefs.load()[0]['theme']=='dark'
 print('GTK FR EN light dark system OK')
 
 from unittest.mock import patch
 for mode in ('dark','light'):
     edit(mode,'en')
+    prefs.current['controls']=mode=='dark'
     checked=[]
     def inspect_question():
         dialog=next(w for w in Gtk.Window.list_toplevels() if w.get_name()=='unda-dialog')
@@ -114,9 +132,12 @@ for mode in ('dark','light'):
                 if isinstance(widget,Gtk.Label):
                     assert_contrast(widget)
                     checked.append(widget.get_text())
-                if isinstance(widget,Gtk.CheckButton):
-                    assert not widget.get_active()
-                    assert_contrast(widget.get_child())
+                if isinstance(widget,Gtk.Box) and any(isinstance(c,Gtk.Switch) for c in widget.get_children()):
+                    # Monitoring follows the saved preference, on by default.
+                    text,switch=widget.get_children()
+                    assert switch.get_active()==(mode=='dark')
+                    assert_contrast(text)
+                    checked.append('switch')
             shot(dialog,'confirm-'+mode)
         finally:
             dialog.response(Gtk.ResponseType.CANCEL)
@@ -125,5 +146,5 @@ for mode in ('dark','light'):
     with patch.object(a,'task') as task:
         a.launch()
         task.assert_not_called()
-    assert len(checked)==3 and 'Prepare side B' in checked[0] and 'UGS' in checked[1]
+    assert len(checked)==4 and 'switch' in checked and 'Prepare side B' in checked[0] and 'UGS' in checked[1]
 print('Confirmation dialogs and cancellation OK')

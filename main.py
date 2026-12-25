@@ -1,5 +1,6 @@
 import sys,os,fcntl
 from pathlib import Path
+sys.pycache_prefix=os.devnull  # Never run a cached copy instead of the installed sources.
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from unda import __version__,core,bridge,ports,preferences
 from unda.i18n import tr

@@ -6,7 +6,7 @@ from pathlib import Path
 from .core import save
 
 DEFAULTS = dict(theme='system', language='system', history=25, timeout=65,
-                ugs='', port='auto', prompt=True)
+                ugs='', port='auto', prompt=True, controls=True)
 PATH = Path(os.environ.get('XDG_CONFIG_HOME') or Path.home()/'.config')/'unda/settings.json'
 PORT = re.compile(r'/dev/tty(?:USB|ACM)[0-9]{1,4}')
 
@@ -17,7 +17,7 @@ def validate(data):
     values = {k:data.get(k,v) for k,v in DEFAULTS.items()}
     if (values['theme'] not in ('system','light','dark')
         or values['language'] not in ('system','fr','en')
-        or type(values['prompt']) is not bool
+        or type(values['prompt']) is not bool or type(values['controls']) is not bool
         or type(values['history']) is not int or not 5 <= values['history'] <= 100
         or type(values['timeout']) is not int or not 30 <= values['timeout'] <= 180
         or not isinstance(values['port'],str)

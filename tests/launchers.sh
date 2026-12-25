@@ -11,7 +11,7 @@ with tempfile.TemporaryDirectory(prefix='UndA test ') as home:
         (root/version).mkdir(parents=True)
         shutil.copy2('UndA',root/version/'UndA')
     subprocess.run(['sh','install.sh'],env=env,check=True)
-    active=root/'1.5.1/UndA'
+    active=root/'1.6.10/UndA'
     old=root/'1.0.0/UndA'
     custom=root/'1.1.0/UndA'
     custom.write_text('custom')
@@ -23,6 +23,6 @@ with tempfile.TemporaryDirectory(prefix='UndA test ') as home:
         assert old.with_name('UndA-original').read_bytes()==P('UndA').read_bytes()
         assert custom.read_text()=='custom'
         output=subprocess.check_output([old,'--doctor'],env=env,text=True)
-        assert 'UndA 1.5.1' in output
+        assert 'UndA 1.6.10' in output
     print('Legacy launcher, rollback, custom launcher and repeat repair OK')
 PY

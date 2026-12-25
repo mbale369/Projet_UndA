@@ -1,31 +1,20 @@
 """Import de données uniquement. Une extraction privée par tentative."""
-import hashlib, json, math, os, re, shutil, stat, sys, tempfile, uuid, zipfile
+import hashlib, json, math, os, re, shutil, stat, tempfile, uuid, zipfile, zlib
 from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = Path.home()/'.local/share/unda'
-PINS = {'97b08ab20378890d201d40942da02dd3bf6a47898947dc16d96f723e14890252':'V2',
-        '541e38ed3880d6189f8dc6aee72f42c4bd97833f76c9a56f870bef6797a78a6a':'V3'}
-COMPACT_PINS = {'bd64afc66b5658622ee2e9ae9d256f8fad1d5601f63623cb12ef194a218fe6f3': 'V2', '06a3ae9cd4c62de3e1312174da994d0e68731f4b52efb7b3b5a68f336469c090': 'V3'}
-# Lot compact 0,12 mm nominal, ajout 0,06 mm, plafond 0,18 mm.
-COMPACT_012_PINS = {'43bc2956b066c037cdca220c3e0e146bd4121031326eb119ef1685d4651a57be': 'V2', 'a9350ddffaa2f77379c38a8538b5434344365af38e80297451239d6fff58a0ea': 'V3'}
-# Lot compact 0,12 mm nominal, ajout 0,12 mm (terme d'enfoncement borné), plafond 0,24 mm.
-COMPACT_024_PINS = {'33cea7dbf7324e936d9048a0465480c60275a7a0cd4b014f2e874313cfc226fc': 'V2', '03b991e44c64f0cc1c2cb1106906f4864f22abf33d642036c532597a0fd6428f': 'V3'}
-COMPACT_ALL = dict(COMPACT_PINS) | dict(COMPACT_012_PINS) | dict(COMPACT_024_PINS)
-PINS.update(COMPACT_PINS)
-PINS.update(COMPACT_012_PINS)
-PINS.update(COMPACT_024_PINS)
+# Une seule fiche par lot : unda/kits.py.
+from . import kits
+COMPACT_ALL = {pin: revision for lot in kits.LOTS for pin, revision in kits.pins(lot.name).items()}
+PINS = kits.ORIGINAL | COMPACT_ALL
 
 def compact_profile(pin):
     """Retourne (nominal, max_extra, libellé) du lot compact reconnu."""
-    if pin in COMPACT_PINS:
-        return .10, .08, '0,10–0,18'
-    if pin in COMPACT_012_PINS:
-        return .12, .06, '0,12–0,18'
-    if pin in COMPACT_024_PINS:
-        return .12, .12, '0,12–0,24'
-    return None
+    lot = kits.BY_PIN.get(pin)
+    return lot and (lot.nominal, lot.extra, lot.label)
+
 M = 1024**2
 
 def require(ok, message):
@@ -74,10 +63,8 @@ from . import ugs as profiles
 # Optional, local-only correction adapter. Never import from an opened kit.
 identity = None
 if (ROOT/'engine').exists():
-    pins = read(ROOT/'unda/engine.json')
-    for name, pin in pins.items():
-        require(digest(ROOT/'engine'/name)==pin, 'Moteur local à reconstruire')
-    sys.path.insert(0, str(ROOT/'engine'))
+    from . import trusted
+    trusted.install(ROOT/'engine', read(ROOT/'unda/engine.json'))
     import cnc_workflow_identity as identity
 
 def safe(name):
@@ -86,7 +73,19 @@ def safe(name):
             and name.isprintable(), 'Chemin ZIP interdit')
     return name
 
+def directory(archive):
+    """Refuse an oversized ZIP directory before zipfile loads it in memory."""
+    with archive.open('rb') as stream:
+        size = stream.seek(0,2)
+        stream.seek(max(0,size-65557))
+        tail = stream.read()
+    at = tail.rfind(b'PK\5\6')
+    require(at>=0 and len(tail)-at>=22, 'Archive ZIP illisible')
+    require(int.from_bytes(tail[at+12:at+16],'little')<=4*M and b'PK\6\7' not in tail[max(0,at-20):at],
+            'Taille ou nombre de fichiers hors limite')
+
 def unpack(archive, dest, cancelled=lambda:False):
+    directory(archive)
     with zipfile.ZipFile(archive) as z:
         entries = z.infolist()
         total = sum(i.file_size for i in entries)
@@ -132,13 +131,16 @@ def describe(folder, pin):
         if identity is not None:
             identity.PCB_ROOT = base
         boards = {}
-        entries=read(root/'WORKFLOW_CONTEXT.json')['boards']
-        compact = compact_profile(pin)
-        if compact is not None:
-            nominal, max_extra, _ = compact
-            require(len(entries)==2 and all(e.get('nominal_depth_mm')==nominal
-                    and e.get('max_extra_mm')==max_extra for e in entries.values()),
-                    'Profondeur du kit compact invalide')
+        context=read(root/'WORKFLOW_CONTEXT.json')
+        entries=context['boards']
+        lot = kits.BY_PIN.get(pin)
+        if lot is not None:
+            require(not lot.spindle or all(e.get('spindle_command')==lot.spindle
+                    for e in (context,*entries.values())),
+                    f'Consigne broche du kit S{lot.spindle} invalide')
+            wanted=dict(lot.context,nominal_depth_mm=lot.nominal,max_extra_mm=lot.extra)
+            require(len(entries)==2 and all(e.get(k)==v for e in entries.values() for k,v in wanted.items()),
+                    f'Bornes du profil {lot.label} invalides')
         for key in entries:
             p = root/'PROFILS_AUTOLEVEL'/(key+'.json')
             profile = read(p)
@@ -148,13 +150,11 @@ def describe(folder, pin):
             for face in 'ab':
                 raw = (p.parent/profile['gcode_files']['face_'+face]).resolve()
                 require(raw.is_relative_to(root.resolve()), 'Parcours invalide')
-                if compact is not None:
-                    nominal, max_extra, _ = compact
+                if lot is not None:
                     adaptive=read(raw.parent/'PROFIL_GRAVURE_ADAPTATIVE.json')
-                    require(adaptive.get('enabled') is True
-                            and adaptive.get('nominal_depth_mm')==nominal
-                            and adaptive.get('max_extra_mm')==max_extra,
-                            'Profil adaptatif du kit compact invalide')
+                    wanted=dict(lot.adaptive,enabled=True,nominal_depth_mm=lot.nominal,max_extra_mm=lot.extra)
+                    require(all(adaptive.get(k)==v for k,v in wanted.items()),
+                            f'Profil adaptatif {lot.label} invalide')
                 if identity is None:
                     entry = read(root/'WORKFLOW_CONTEXT.json')['boards'][key]
                     require(entry['expected_points']==profile['expected_points']==nx*ny
@@ -192,6 +192,9 @@ def describe(folder, pin):
             require(math.prod(shape(s))==info['points'] and info['orientation'] and info['origin'],'Grille ou repère invalide')
             require(s['probeScanFeedRate']>0 and s['autoLevelArcSliceLength']>0 and
                     s['autoLevelProbeZeroHeight']==0,'Réglages de sonde incompatibles')
+            # A signature proves the origin, not that the values are safe for the probe.
+            require(s['minZ']>=-10 and s['maxZ']<=10 and s['probeSpeed']<=100 and s['probeScanFeedRate']<=2000,
+                    'Course ou vitesse de sonde excessive')
             require(all(isinstance(info[n],str) and info[n].isprintable() and len(info[n])<120
                         for n in ('orientation','origin')),'Repère invalide')
             boards[key][face]=(raw,s)
@@ -199,6 +202,13 @@ def describe(folder, pin):
     return 'Capture · '+m['revision'],boards
 
 def load(path, cancelled=lambda:False):
+    try:
+        return open_kit(path, cancelled)
+    except (zipfile.BadZipFile, zlib.error, NotImplementedError, EOFError, RecursionError, FileExistsError,
+            NotADirectoryError, IsADirectoryError, ArithmeticError, AttributeError, KeyError, TypeError) as error:
+        raise ValueError('Kit illisible ou mal formé.') from error
+
+def open_kit(path, cancelled):
     require(path.is_file() and path.stat().st_size<=128*M,'Archive absente ou supérieure à 128 Mio')
     kits=DATA/'kits'
     kits.mkdir(parents=True,exist_ok=True,mode=0o700)
