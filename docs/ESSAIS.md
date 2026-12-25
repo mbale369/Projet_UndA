@@ -1,8 +1,8 @@
-# UndA 1.6.10 — 25 décembre 2026, audit de sécurité
+# UndA 1.7.0 — 25 décembre 2026, audit de sécurité
 
 Attaques menées dans un compte temporaire, avec un faux UGS. Aucune machine ni aucun port utilisés.
 
-| Attaque | Avant | 1.6.10 |
+| Attaque | Avant | 1.7.0 |
 |---|---|---|
 | Module précompilé falsifié dans `engine/__pycache__` | exécuté | ignoré |
 | Module ajouté dans `engine/` (`argparse.py`) | exécuté | ignoré |

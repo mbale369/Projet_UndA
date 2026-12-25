@@ -131,7 +131,7 @@ reconstruit par `prepare.py`. Diagnostic : toujours demander clé ou PC, ne rien
 proposer pendant une coupe (`CUTTING` dans `unda/app.py`), lire les fichiers envoyés
 par UGS sans les modifier (`diagnostic.UGS_TEMP`). Limites dans `docs/ESSAIS.md`.
 
-## UndA 1.6.10 — audit de sécurité, 25 décembre 2026
+## UndA 1.7.0 — audit de sécurité, 25 décembre 2026
 
 Le moteur s'exécute depuis les octets vérifiés (`unda/trusted.py`) : ne jamais remettre
 `engine/` dans `sys.path`. `install.sh` refuse tout fichier absent de `SHA256SUMS`.
