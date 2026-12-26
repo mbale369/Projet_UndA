@@ -1,7 +1,7 @@
 """Send a program to GRBL, one confirmed line at a time.
 
 No port is opened here: the caller gives an object with write(bytes) and
-read(). Step 1 only ever gives it the virtual CNC. Nothing blocks and nothing
+read(): the virtual CNC, or the real port held by driver.py. Nothing blocks and nothing
 sleeps: tick(now) does the work which is due, so a test can run hours of
 machining in seconds.
 
@@ -34,6 +34,8 @@ FAULTS = {
     'SETTINGS': ('Réglages de CNC différents', 'Ce ne sont pas les réglages connus de l’atelier. Rien n’a été envoyé.'),
     'VERSION': ('Programme de CNC non reconnu', 'UndA attend GRBL 1.1. Rien n’a été envoyé.'),
     'LOCKED': ('CNC verrouillée', 'Une alarme est en cours. Chercher la cause, déverrouiller, puis refaire le zéro.'),
+    'ENGINE': ('Le moteur d’UndA s’est arrêté', 'La broche peut encore tourner. Utiliser l’arrêt d’urgence, puis refaire le zéro.'),
+    'PORT': ('Port non disponible', 'Contrôler le câble USB et fermer UGS. Rien n’a été envoyé.'),
     'NOT_READY': ('CNC non prête', 'Elle doit être immobile et sans alarme.'),
 }
 
@@ -106,8 +108,11 @@ class Sender:
     """States: CONNECTING READY RUN OPERATOR DRAIN RAISE PARKED RETURN STOPPING STOPPED DONE FAULT
     TASK is a short action of the control desk, see station.py."""
 
-    def __init__(self, link):
+    def __init__(self, link, profile=None):
         self.link = link
+        self.profile = profile or grbl.PROFILE
+        self.differences = {}       # Setting: (expected, read), when the connection refuses them.
+        self._talk = False          # Nothing is written while the board may be starting.
         self.state, self.fault = 'CONNECTING', None
         self.program = None
         self.confirmed = 0          # Lines accepted by the controller.
@@ -171,13 +176,13 @@ class Sender:
             return
         try:
             self._receive()
-            if now-self._asked >= POLL-1e-9:
+            if self._talk and now-self._asked >= POLL-1e-9:
                 self._asked = now
                 self.link.write(grbl.STATUS)
         except (OSError, ConnectionError):
             self._throw(Fault('CABLE'))
             return
-        if now-self._heard > SILENCE:
+        if self._talk and now-self._heard > SILENCE:
             self._throw(Fault('SILENT'))
             return
         self._step(lambda: next(self._work))
@@ -283,12 +288,17 @@ class Sender:
         return self._booted
 
     def _connect(self):
+        # A character received by the loader of the board could delay its start.
         if not (yield from self._wait_boot(2.5)):
             self.link.write(b'\r\n')
             self._version = ''
+        self._talk, self._heard, self._asked = True, self._now, self._now-POLL
         self._reply = self._waiting = None
         self._expect_boot = False
+        limit = self._now+10
         while self.status is None or self._offset is None:
+            if self._now > limit:   # Work position reported instead of machine position.
+                raise Fault('SETTINGS', '$10')
             yield
         if self.status.state == 'Alarm':
             yield from self._alarm()
@@ -299,9 +309,9 @@ class Sender:
         if not self._version.startswith('1.1'):
             raise Fault('VERSION', self._version)
         yield from self._send('$$')
-        wrong = [f'${k}' for k, v in grbl.PROFILE.items() if self._settings.get(k) != v]
-        if wrong:
-            raise Fault('SETTINGS', ' '.join(wrong))
+        self.differences = {k: (v, self._settings.get(k)) for k, v in self.profile.items() if self._settings.get(k) != v}
+        if self.differences:
+            raise Fault('SETTINGS', ' '.join(f'${k}' for k in self.differences))
 
     def _alarm(self):
         raise Fault('NOT_READY', 'Alarm')

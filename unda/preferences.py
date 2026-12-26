@@ -11,6 +11,40 @@ PATH = Path(os.environ.get('XDG_CONFIG_HOME') or Path.home()/'.config')/'unda/se
 PORT = re.compile(r'/dev/tty(?:USB|ACM)[0-9]{1,4}')
 
 
+# The control desk has its own file. It starts from the choices made in the classic version.
+DESK = dict(step='1.0', spindle=180, keyboard=False, kit='', board='', face='a', machine={})
+desk = False
+# Settings of the controller which may differ from the workshop after a clear agreement.
+# Units, laser mode and spindle range never may: the files of the kits depend on them.
+ADOPTED = {'20', '21', '22', '100', '101', '102', '110', '111', '112', '120', '121', '122'}
+
+
+def validate_desk(data):
+    values = {k: data.get(k, v) for k, v in DESK.items()}
+    machine = values['machine']
+    if (values['step'] not in ('0.01', '0.1', '1.0', '10.0', 'hold')
+        or type(values['spindle']) is not int or not 1 <= values['spindle'] <= 1000
+        or type(values['keyboard']) is not bool or values['face'] not in ('a', 'b')
+        or not isinstance(values['kit'], str) or not re.fullmatch('([a-f0-9]{64})?', values['kit'])
+        or not isinstance(values['board'], str) or len(values['board']) > 80
+        or not isinstance(machine, dict) or set(machine)-ADOPTED
+        or not all(type(v) in (int, float) and 0 <= v <= 100000 for v in machine.values())):
+        raise ValueError('Invalid preferences')
+    return values
+
+
+def use_desk():
+    """Switch this process to the file of the desk. The classic file is only read."""
+    global PATH, desk, invalid
+    classic, _ = load()
+    PATH, desk = PATH.with_name('poste.json'), True
+    found, invalid = load()
+    if not PATH.exists():
+        found.update({k: classic[k] for k in ('theme', 'language', 'port', 'prompt')})
+    current.clear()
+    current.update(found)
+
+
 def validate(data):
     if not isinstance(data,dict):
         raise ValueError('Invalid preferences')
@@ -25,7 +59,7 @@ def validate(data):
         or not isinstance(values['ugs'],str)
         or (values['ugs'] and not Path(values['ugs']).is_absolute())):
         raise ValueError('Invalid preferences')
-    return values
+    return {**values, **validate_desk(data)} if desk else values
 
 
 def load():
@@ -34,9 +68,9 @@ def load():
             raise ValueError('Invalid preferences')
         return validate(json.loads(PATH.read_text())),False
     except FileNotFoundError:
-        return DEFAULTS.copy(),False
+        return validate({}),False
     except (OSError,ValueError,TypeError):
-        return DEFAULTS.copy(),True
+        return validate({}),True
 
 
 def persist(data):

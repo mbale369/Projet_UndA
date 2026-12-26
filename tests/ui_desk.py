@@ -65,7 +65,7 @@ idle(d)
 assert abs(d.cnc.work[0]) < .003 and abs(d.cnc.work[1]-4) < .003, d.cnc.work
 d.size.set_active_id('hold')
 d.press((0, -1, 0))
-spin(.15)
+assert spin(3, lambda: d.cnc.work[1] < 3.4)
 d.let_go()
 idle(d)
 assert -20 < d.cnc.work[1] < 3.5, d.cnc.work

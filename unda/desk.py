@@ -1,7 +1,7 @@
 """Control desk window: axes, zero, spindle, probe, map, program and console.
 
-Every order goes to station.py, which checks it. This window only ever drives the
-virtual CNC: there is no port code here.
+Every order goes to station.py, which checks it. This window drives the virtual CNC
+itself; home.py extends it to the real one, held by driver.py. No port code here.
 """
 import math
 import tempfile
@@ -41,16 +41,20 @@ def bent(x, y):
 
 
 class Desk(Gtk.Window):
+    virtual = True
+    states = STATES
+    again = 'Reconnecter la CNC virtuelle'
+
     def __init__(self, app, pin=None, board=None, face='a', faces=None):
         from .app import Segments, box, button, label, tone
-        super().__init__(title=tr('Poste CNC')+' · UndA', transient_for=app)
+        super().__init__(title=tr('Poste CNC')+' · UndA', transient_for=app if isinstance(app, Gtk.Window) else None)
         self.app, self.tone = app, tone
         self.pin, self.board, self.face, self.faces = pin, board, face, faces or {}
         self.settings = self.faces.get(face)
         self.prompt = None
         self.folder = tempfile.TemporaryDirectory(prefix='unda-poste-')
         self.corrected = self.work = None
-        self.closed = False
+        self.closed, self.shown = False, None
         self.said, self.tint, self.shown_line, self.pressed = '', '', None, set()
         folder = core.DATA/'kits'/pin if pin else None
         self.paths = steps(folder, board) if folder else []
@@ -71,13 +75,11 @@ class Desk(Gtk.Window):
         self.speed.set_active_id('1')
         self.speed.get_accessible().set_name(tr('Vitesse de la simulation'))
         self.speed.set_tooltip_text(tr('Vitesse de la simulation'))
+        self.head(top)
         self.halt = button(tr('ARRÊTER')+'  ('+tr('Échap')+')', self.stop, 'stop')
-        top.add(self.speed)
         top.add(self.halt)
         outer.add(top)
-        note = label(tr('CNC virtuelle : aucun port ouvert, aucune machine commandée.'), 'warning')
-        note.set_max_width_chars(120)
-        outer.add(note)
+        self.line(outer)
 
         columns = box(True, 16)
         outer.add(columns)
@@ -127,12 +129,21 @@ class Desk(Gtk.Window):
         self.connect('key-press-event', self.key)
         self.connect('key-release-event', self.key_up)
         self.connect('focus-out-event', self.let_go)
-        self.timer = GLib.timeout_add(PERIOD, self.frame)
+        self.timer = GLib.timeout_add(PERIOD, self.beat)
         self.connect('destroy', self.close_all)
         self.restart()
         self.show_all()
 
     # Building.
+    def head(self, top):
+        top.add(self.speed)
+
+    def line(self, outer):
+        from .app import label
+        note = label(tr('CNC virtuelle : aucun port ouvert, aucune machine commandée.'), 'warning')
+        note.set_max_width_chars(120)
+        outer.add(note)
+
     def _axes(self, parent, Segments, box, button, label):
         self.size = Segments()
         for size in SIZES:
@@ -209,7 +220,7 @@ class Desk(Gtk.Window):
         self.probe_z = button(tr('Palper le zéro Z'), lambda: self.ask(self.cnc_do.probe_zero), 'small')
         self.changed = button(tr('Fraise changée'), self.tool_changed, 'small')
         self.changed.set_tooltip_text(tr('Oublie le zéro Z. X, Y et le relevé sont gardés, puis contrôlés sur trois points.'))
-        for b in (self.touch, self.probe_z, self.changed):
+        for b in (self.touch, self.probe_z, self.changed) if self.virtual else (self.probe_z, self.changed):
             zero.add(b)
         probe = page(tr('Palpage'))
         self.map_label = label()
@@ -224,7 +235,7 @@ class Desk(Gtk.Window):
             probe.add(b)
         job = page(tr('Parcours'))
         self.choice = Gtk.ComboBoxText()
-        self.choice.get_accessible().set_name(tr('Étape à simuler'))
+        self.choice.get_accessible().set_name(tr('Étape à simuler') if self.virtual else tr('Étape'))
         # Long file names must not widen the window.
         self.choice.get_cells()[0].set_property('ellipsize', 3)
         self.choice.set_size_request(200, -1)
@@ -253,6 +264,9 @@ class Desk(Gtk.Window):
         self.entry.get_accessible().set_name(tr('Commande'))
         self.entry.connect('activate', lambda *_: self.type())
         talk.add(self.entry)
+        parent.pack_start(book, True, True, 0)
+        if not self.virtual:
+            return
         trial = page(tr('Essais'))
         trial.add(label(tr('Provoquer un problème sur la CNC virtuelle')))
         grid = Gtk.Grid(row_spacing=6, column_spacing=6, column_homogeneous=True)
@@ -261,13 +275,15 @@ class Desk(Gtk.Window):
                 grid.attach(button(tr(text), lambda k=key: self.gesture(k), 'small'), n % 2, n//2, 1, 1)
         trial.add(grid)
         trial.add(button(tr('Recommencer à zéro'), self.restart, 'small'))
-        parent.pack_start(book, True, True, 0)
 
     # Virtual CNC.
-    def restart(self):
+    def machine(self):
         self.cnc = VirtualCNC(start=(-4, 5, 12), copper=bent)
         self.cnc.margin = .02
         self.cnc_do = Station(self.cnc)
+
+    def restart(self):
+        self.machine()
         self.relief = Relief(grid(self.settings)) if self.settings else None
         self.finished, self.tool_used, self.was = {}, False, ''
         self.drawn_map = self.depth_view = self.layer = None
@@ -317,7 +333,8 @@ class Desk(Gtk.Window):
         return False
 
     def clip_moved(self, *_):
-        self.cnc.clip = not self.free.get_active()
+        if self.virtual:
+            self.cnc.clip = not self.free.get_active()
 
     # Orders.
     def say(self, text, tint=''):
@@ -530,7 +547,7 @@ class Desk(Gtk.Window):
         """One next step: (sentence, button, action or None)."""
         s = self.cnc_do
         if s.state == 'FAULT':
-            return tr(FAULTS[s.fault.kind][1]), tr('Reconnecter la CNC virtuelle'), self.restart
+            return tr(FAULTS[s.fault.kind][1]), tr(self.again), self.restart
         if s.state == 'LOCKED':
             return tr(FAULTS['LOCKED'][1]), tr('Déverrouiller'), s.unlock
         if s.state == 'OPERATOR':
@@ -548,9 +565,9 @@ class Desk(Gtk.Window):
             return tr('1. Amener la fraise au-dessus du coin de la plaque.'), tr('C’est ici : zéro X et Y'), lambda: self.ask(s.zero, 'XY')
         probing = not s.zeroed['Z'] or work in COPPER and (not s.scan or s.scan['status'] != 'DONE')
         if self.settings and probing and not s.clip_seen or not s.zeroed['Z'] and not s.clip_seen:
-            return tr('2. Brancher la pince, puis toucher la plaque avec elle : UndA vérifie la sonde.'), tr('Simuler ce contact'), self.touch_plate
+            return tr('2. Brancher la pince, puis toucher la plaque avec elle : UndA vérifie la sonde.'), *self.clip_step()
         if not s.zeroed['Z']:
-            return tr('3. Le zéro Z se fait seul, par deux contacts concordants.'), tr('Palper le zéro Z'), lambda: self.ask(s.probe_zero)
+            return tr('3. Placer la fraise à moins de 12 mm du cuivre. Le zéro Z se fait par deux contacts concordants.'), tr('Palper le zéro Z'), lambda: self.ask(s.probe_zero)
         if not self.settings:
             return tr('Ouvrir un kit dans UndA pour palper une carte.'), '', None
         if work is None and self.finished:
@@ -575,6 +592,9 @@ class Desk(Gtk.Window):
         if not self.free.get_active():
             return tr('6. Retirer la pince de la fraise.'), tr('Pince retirée, fraise libre'), lambda: self.free.set_active(True)
         return tr('7. Tout est prêt. Le fichier choisi est affiché dans Parcours.'), tr('Lancer ce parcours'), self.start
+
+    def clip_step(self):
+        return tr('Simuler ce contact'), self.touch_plate
 
     def run_work(self, number):
         key = next(k for k in self.files(number) if not self.finished.get((number, k), (0, 0, False))[2])
@@ -638,20 +658,33 @@ class Desk(Gtk.Window):
             self.reveal = 0.0
         self.depth_view = ground, full
 
+    def beat(self):
+        """Clicks and the display go first, finished tasks take turns with this clock: a slow PC never freezes."""
+        start = time.monotonic()
+        try:
+            self.frame()
+        finally:
+            spent = int((time.monotonic()-start)*1000)
+            if not self.closed:
+                self.timer = GLib.timeout_add(max(15, PERIOD-spent), self.beat, priority=GLib.PRIORITY_DEFAULT_IDLE)
+        return False
+
     def frame(self):
         now = time.monotonic()
         real, self.clock = min(now-self.clock, .12), now
-        left = real*int(self.speed.get_active_id())
-        while left > 0:
-            simulate(self.cnc_do, self.cnc, min(left, .2))
-            left -= .2
+        self.advance(real)
         self.turn = (self.turn+real*1.6) % 1
         self.poll_correction()
         self.follow_state()
         self.pulse, self.reveal = self.pulse+real/PULSE, self.reveal+real/REVEAL
         self.draw()
         self.show_state()
-        return True
+
+    def advance(self, real):
+        left = real*int(self.speed.get_active_id())
+        while left > 0:
+            simulate(self.cnc_do, self.cnc, min(left, .2))
+            left -= .2
 
     def follow_state(self):
         """What the end of an action brings: colour on the board, question about the origin."""
@@ -669,6 +702,10 @@ class Desk(Gtk.Window):
         elif was in ('TASK', 'STARTING') and s.state == 'READY' and s.task in ('PROBE_Z', 'SCAN', 'CHECK'):
             self.origin()
 
+    def place(self):
+        """Tool in work coordinates: exact on the virtual CNC, last report on the real one."""
+        return self.cnc.work if self.virtual else self.cnc_do.position or (0.0, 0.0, 10.0)
+
     def draw_map(self):
         """Probing: surface growing from the measures, needle at its real place."""
         s, scan = self.cnc_do, self.cnc_do.scan
@@ -678,12 +715,12 @@ class Desk(Gtk.Window):
         if key != self.drawn_map:
             self.drawn_map = key
             self.layer = pixbuf(self.relief.ground(self.colours, points, scan['doubtful'], scan['again'], words, self.scale))
-        if self.cnc.contacts != self.contacts:
-            self.contacts, self.pulse = self.cnc.contacts, 0.0
+        if s.contacts != self.contacts:
+            self.contacts, self.pulse = s.contacts, 0.0
         left = [n for n in scan['order'] if n not in points][:4]
         moving = Gtk.Settings.get_default().get_property('gtk-enable-animations')
         view = self.layer.copy()
-        Simulator.over(view, self.relief.probe(self.colours, points, self.cnc.work, left if s.task == 'SCAN' else (),
+        Simulator.over(view, self.relief.probe(self.colours, points, self.place(), left if s.task == 'SCAN' else (),
                                                self.pulse if moving else .3 if s.contact else None, s.contact, self.scale))
         self.image.set_from_pixbuf(view)
 
@@ -692,9 +729,11 @@ class Desk(Gtk.Window):
             self.repaint()
         s = self.cnc_do
         if s.task in ('SCAN', 'CHECK') and s.scan and (s.busy or s.scan['status'] != 'DONE'):
+            self.shown = None
             self.draw_map()
             return
         if self.depth_view and not s.busy:
+            self.shown = None
             ground, full = self.depth_view
             share = min(1.0, self.reveal) if Gtk.Settings.get_default().get_property('gtk-enable-animations') else 1.0
             view = ground.copy()
@@ -714,16 +753,21 @@ class Desk(Gtk.Window):
         moving = Gtk.Settings.get_default().get_property('gtk-enable-animations')
         current = lines[index] if running and index < len(lines) else None
         following = lines[index+1:max(s.confirmed, index+4)] if s.state == 'RUN' else ()
-        x, y, z = self.cnc.work
+        x, y, z = self.place()
         c = self.scene
         inside = min(max(x, c.x0-3), c.x0+c.w+3), min(max(y, c.y0-3), c.y0+c.h), min(z, 10)
+        turn = self.turn if moving and s.spinning else .25
+        scene = (self.plate, inside, s.spinning, turn, index, s.confirmed, s.state)
+        if scene == self.shown:     # Nothing moved: no new picture.
+            return
+        self.shown = scene
         view = self.plate.copy()
-        Simulator.over(view, c.tool(self.colours, inside, self.cnc.spinning, self.turn if moving else .25, current, following, self.scale, self.colour))
+        Simulator.over(view, c.tool(self.colours, inside, s.spinning, turn, current, following, self.scale, self.colour))
         self.image.set_from_pixbuf(view)
 
     def show_state(self):
         s = self.cnc_do
-        text = tr(TASKS[s.task]) if s.state in ('TASK', 'STARTING') and s.task else tr(STATES.get(s.state, 'CNC verrouillée'))
+        text = tr(TASKS[s.task]) if s.state in ('TASK', 'STARTING') and s.task else tr(self.states.get(s.state, 'CNC verrouillée'))
         tint = {'FAULT': 'bad', 'LOCKED': 'bad', 'STOPPED': 'warn', 'PARKED': 'ok', 'DONE': 'ok'}.get(s.state, '')
         if s.state == 'FAULT':
             text = tr(FAULTS[s.fault.kind][0])

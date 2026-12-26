@@ -1,3 +1,21 @@
+# UndA 2.0.0 — 26 décembre 2026, poste relié à la vraie CNC
+
+**Aucun essai sur la vraie CNC : aucun adaptateur USB n'était branché.** Tout est joué sur un faux port série relié à la
+CNC virtuelle, par le même programme que celui qui ouvrira le vrai port.
+
+- UndA s'ouvre sur le poste CNC. L'ancienne interface devient « UndA classique (UGS) » : entrée de menu, réglages, sessions
+  et verrou séparés. Le poste a son fichier `poste.json`, créé avec le thème, la langue et le port de l'ancien.
+- Le moteur tourne dans un processus séparé de la fenêtre (`unda/driver.py`). Cas joués : programme entier, Pause et Play,
+  STOP, fenêtre tuée, session fermée, fenêtre figée (coupe mise en pause après 10 s, déplacement maintenu arrêté après
+  0,4 s), câble débranché, carte muette, erreur dans le moteur, réglages différents, carte lente à démarrer.
+- Fenêtre perdue pendant une coupe : le moteur finit les mouvements déjà reçus, monte à Z10, arrête la broche et quitte.
+- Réglages de la CNC différents de l'atelier : connexion refusée. Pas, vitesses, accélérations et butées peuvent être
+  acceptés après confirmation ; unités, laser et échelle de broche, jamais.
+- Relevés, fichiers corrigés et journaux sont gardés dans `~/.local/share/unda/poste`.
+- Limites : câble débranché, le PC ne peut plus arrêter la broche, seul l'arrêt d'urgence le peut. Parasites de la sonde, pas
+  perdus et effort de coupe ne sont pas simulés. La découpe ne suit pas le relevé. L'historique des opérations s'efface à
+  la fermeture, et les zéros sont à refaire à chaque connexion.
+
 # UndA 1.8.1 — 26 décembre 2026, accueil
 
 Le poste CNC virtuel a son bouton sur l'accueil et la version est affichée à côté du nom. Un second clic rouvre le

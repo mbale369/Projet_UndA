@@ -1,8 +1,10 @@
-# UndA 1.8.1
+# UndA 2.0.0
 
-Assistant graphique hors ligne pour Universal Gcode Sender (UGS) sous Linux.
-Les mesures restent locales. Seul UGS commande la machine. **Plus → Lire la vraie CNC** ouvre le port en lecture seule, à votre demande :
-position et réglages, aucun mouvement. Le bouton **Poste CNC virtuel** de l’accueil simule axes, palpage, gravure et perçage sans machine. Le pilotage facultatif peut arrêter et relancer la broche et les axes.
+Poste de commande hors ligne pour graver, percer et découper des cartes sur une CNC GRBL 1.1, sous Linux.
+UndA s’ouvre sur le poste CNC et commande la machine lui-même : axes, zéros, palpage, broche et parcours. Le port ne
+s’ouvre qu’après une confirmation. **Plus → S’entraîner sans machine** ouvre une CNC virtuelle.
+**UndA classique (UGS)** garde l’ancienne interface, avec son entrée de menu, ses réglages et ses sessions.
+Rester à côté de la machine, arrêt d’urgence à portée de main : UndA ne remplace pas une sécurité matérielle.
 Lire [le guide](docs/guide.html) et [le bilan](docs/ESSAIS.md).
 
 ![Interface UndA avec la grille de palpage](docs/interface.png)
@@ -24,11 +26,12 @@ Système indique la langue détectée. Le raccourci du bureau et la commande
 
     ./UndA --doctor
     ./UndA
+    ./UndA --classique
 
 Réglages propose les thèmes système, clair et sombre, le français et l’anglais
 avec détection automatique, la longueur de l’historique, le délai de chargement,
 le chemin du lanceur UGS et le diagnostic de port. Préférences utilisateur
-dans ~/.config/unda/settings.json (ou XDG_CONFIG_HOME). Le diagnostic porte sur
+dans ~/.config/unda/poste.json pour le poste et ~/.config/unda/settings.json pour la version classique (ou XDG_CONFIG_HOME). Le diagnostic porte sur
 ttyUSB et ttyACM. Il ne pilote pas la machine et ne change pas le port choisi
 dans UGS. La correction assistée requiert pkexec, un agent d’authentification
 graphique et setfacl. Elle vise le compte courant et ce branchement uniquement.
@@ -46,7 +49,7 @@ les composants externes absents du dépôt, notamment le moteur FIKA et UGS.
 
 Suivre [INSTALLATION.md](docs/INSTALLATION.md). Le ZIP privé de transfert peut inclure UGS et le moteur local.
 La pause batterie exige le pilotage actif et une coupe compatible. La reprise exige une confirmation manuelle.
-L'installation crée ~/.local/lib/unda/1.8.1, ~/.local/bin/unda et
+L'installation crée ~/.local/lib/unda/2.0.0, ~/.local/bin/unda et
 ~/.local/share/applications/unda.desktop sans remplacer d’existants.
 Les données sont séparées dans ~/.local/share/unda. Revenir au menu FIKA
 seulement après arrêt sûr, fermeture des applications et contrôle du profil.
@@ -80,7 +83,7 @@ vérifiées par empreinte. Cette variante ne doit pas être redistribuée implic
 
 Depuis une version 1.0.0, 1.1.0, 1.1.1, 1.1.2, 1.2.0, 1.2.1, 1.3.0, 1.3.1, 1.3.2 ou 1.3.3 standard, utiliser sh install.sh --upgrade avec le même
 type de paquet. Si le bureau garde en mémoire une ancienne commande, lancer
-`sh install.sh --repair-launchers` depuis les sources correspondant à la 1.8.1.
+`sh install.sh --repair-launchers` depuis les sources correspondant à la 2.0.0.
 Les anciens lanceurs standard des versions 1.0.0, 1.1.0, 1.1.1, 1.1.2, 1.2.0, 1.2.1, 1.3.0, 1.3.1, 1.3.2 et 1.3.3 suivent désormais
 ~/.local/bin/unda. Pour ouvrir volontairement une de ces versions, utiliser
 le fichier UndA-original de son dossier. Les lanceurs personnalisés restent intacts.

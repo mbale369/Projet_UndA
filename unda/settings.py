@@ -35,6 +35,8 @@ THEMES=[('system','Système'),('light','Clair'),('dark','Sombre')]
 
 class Preferences(Gtk.Dialog):
     """Three short pages. Each setting says what it changes, in one line."""
+    advice='UndA ne connecte pas la machine. Vérifier le port dans UGS.'
+
     def __init__(self,app):
         super().__init__(title=tr('Réglages'),transient_for=app,modal=True)
         self.app=app
@@ -196,7 +198,7 @@ class Preferences(Gtk.Dialog):
             if token==self.generation:
                 self.device=device
                 self.grant.set_visible(device.state=='denied')
-                self.notice.set_text(summary(device)+'\n'+tr('UndA ne connecte pas la machine. Vérifier le port dans UGS.'))
+                self.notice.set_text(summary(device)+'\n'+tr(self.advice))
         def check():
             GLib.idle_add(show,ports.inspect(selected))
         threading.Thread(target=check,daemon=True).start()

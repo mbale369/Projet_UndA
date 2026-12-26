@@ -69,7 +69,7 @@ def move_seconds(path, motion, feed):
 
 class Program:
     def __init__(self, text, name=''):
-        self.name, self.lines = name, []
+        self.name, self.text, self.lines = name, text, []
         if len(text) > MAX_BYTES:
             raise ValueError('Parcours trop volumineux')
         self._metric = self._absolute = self._frame = False

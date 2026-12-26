@@ -30,8 +30,12 @@ def main():
     from gi.repository import GLib
     GLib.set_prgname('unda')
     GLib.set_application_name('UndA')
+    classic='--classique' in sys.argv[1:]
+    files=[a for a in sys.argv[1:] if a!='--classique']
+    if classic:GLib.set_prgname('unda-classique')
+    else:preferences.use_desk()
     from unda.app import Gtk,App,notice
-    with (core.DATA/'unda.lock').open('a') as lock:
+    with (core.DATA/('unda.lock' if classic else 'poste.lock')).open('a') as lock:
         try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         except BlockingIOError:
             notice(tr('UndA est déjà ouvert.'))
@@ -41,7 +45,11 @@ def main():
         except ValueError as e:
             notice(tr(str(e)))
             return
-        app=App()
-        if len(sys.argv)==2:app.import_file(Path(sys.argv[1]).absolute())
+        if classic:
+            app=App()
+            if len(files)==1:app.import_file(Path(files[0]).absolute())
+        else:
+            from unda.home import Home
+            app=Home(Path(files[0]).absolute() if len(files)==1 else None)
         Gtk.main()
 if __name__=='__main__':main()

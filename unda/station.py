@@ -35,8 +35,9 @@ NO_ZERO = 'Faire d’abord le zéro X, Y et Z'
 
 
 class Station(Sender):
-    def __init__(self, link):
-        super().__init__(link)
+    def __init__(self, link, profile=None):
+        super().__init__(link, profile)
+        self.contacts = 0           # Contacts found by the probe.
         self.zeroed = dict.fromkeys('XYZ', False)
         self.known_z = False
         self.clip_seen = False      # The clip closed the circuit at least once since the last cut.
@@ -53,6 +54,9 @@ class Station(Sender):
 
     def _line(self, line):
         super()._line(line)
+        found = grbl.probe(line)
+        if found and found[1]:
+            self.contacts += 1
         if self.contact:
             self.clip_seen = True
 

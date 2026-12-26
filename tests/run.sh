@@ -21,7 +21,10 @@ start() {
 # Un écran numéroté par travail : deux xvfb-run -a simultanés peuvent choisir le même.
 # x11 : sous Wayland, les fenêtres s'ouvriraient sur le vrai bureau.
 screen() { n=$1; shift; env GDK_BACKEND=x11 xvfb-run -n "$n" -s "-screen 0 1366x768x24" /usr/bin/python3 -B "$@"; }
-start unitaires /usr/bin/python3 -B -m unittest discover -s tests
+# Le moteur réel suit l'horloge : ses essais tournent à part, sur de faux ports.
+start unitaires env PYTHONPATH=tests:. /usr/bin/python3 -B -m unittest $(cd tests; ls test_*.py | grep -v test_driver | sed 's/\.py$//')
+start moteur-coupe env PYTHONPATH=tests:. /usr/bin/python3 -B -m unittest test_driver -k window -k session -k whole
+start moteur-ordres env PYTHONPATH=tests:. /usr/bin/python3 -B -m unittest test_driver -k axes -k rules -k probe -k stop_raises -k unplugged -k silent -k error -k settings -k starts -k restart -k refus
 start lanceurs sh tests/launchers.sh
 start diagnostics /usr/bin/python3 -B tools/diagnostics/tests_diagnostic_palpage.py
 if command -v javac >/dev/null && [ -n "${UGS_ROOT:-}" ]; then
@@ -35,6 +38,7 @@ if [ "$#" = 2 ]; then
     start reglages env GTK_THEME=Yaru-dark GDK_BACKEND=x11 xvfb-run -n 234 -s "-screen 0 1366x768x24" /usr/bin/python3 -B tests/ui_settings.py "$v3"
     start simulation screen 235 tests/ui_simulation.py "$v3"
     start lecture screen 236 tests/ui_machine.py
+    start accueil screen 237 tests/ui_home.py "$v3"
     start poste screen 232 tests/ui_desk.py "$v3"; start operations screen 233 tests/ui_works.py "$v3"; start themes env GDK_BACKEND=x11 /usr/bin/python3 -B tests/ui_theme.py
   else echo "NON LANCÉ  interface : xvfb-run requis"; fi
 else echo "NON LANCÉ  rejeux et interface : deux kits R4 requis"; fi

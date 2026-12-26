@@ -1,0 +1,565 @@
+"""Main window of UndA: the control desk on the real CNC.
+
+Independent from the classic version (app.py): own settings, own lock, own folder.
+The kits already imported are shared, they are signed and never modified.
+"""
+from datetime import datetime
+from pathlib import Path
+import subprocess
+import threading
+import gi
+gi.require_version('Gdk', '3.0')
+gi.require_version('Gtk', '3.0')
+from gi.repository import Gdk, Gio, GLib, Gtk
+from . import __version__, bridge, core, driver, grbl, ports, power, preferences as prefs, settings, style
+from .app import ICON, App, board_name, box, button, label, reveal
+from .desk import Desk
+from .i18n import tr
+from .relief import Relief
+from .remote import Remote
+from .simulator import STATES, steps
+from .station import grid
+
+FOLDER = core.DATA/'poste'
+SETTINGS = {20: 'Limites logicielles', 21: 'Butées', 22: 'Prise d’origine', 13: 'Unité des rapports', 30: 'Broche au maximum (S)', 32: 'Mode laser'}
+AXES = {10: 'Pas par mm', 11: 'Vitesse maximale', 12: 'Accélération'}
+
+
+def setting_name(key):
+    return tr(SETTINGS[key]) if key in SETTINGS else tr(AXES[key//10])+' '+'XYZ'[key % 10]
+
+
+class Skin:
+    """Theme of the whole program, without the classic window."""
+    def __init__(self):
+        self.provider, self.pc = Gtk.CssProvider(), style.PcTheme(Gtk.Settings.get_default())
+        self.desktop = style.desktop()
+        self.appearance()
+        if self.desktop:
+            self.desktop.connect('changed', self.changed)
+        Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), self.provider, 800)
+
+    def changed(self, *_):
+        if prefs.current['theme'] == 'system':
+            self.pc.read()
+            self.appearance()
+        return False
+
+    def appearance(self):
+        light = style.light(self.pc, self.desktop)
+        self.pc.apply(light)
+        self.tokens = style.tokens(light)
+        self.provider.load_from_data(style.css(light))
+
+
+class Setup(settings.Preferences):
+    """Settings of the desk only. Same helpers as the classic dialog."""
+    advice = 'Un seul programme à la fois peut parler à la CNC : fermer UGS avant de connecter.'
+
+    def __init__(self, app):
+        Gtk.Dialog.__init__(self, title=tr('Réglages')+' · '+tr('Poste CNC'), transient_for=app, modal=True)
+        self.app = app
+        self.set_default_size(620, 440)
+        self.add_button(tr('Réinitialiser'), 1)
+        self.add_button(tr('Annuler'), Gtk.ResponseType.CANCEL)
+        self.add_button(tr('Enregistrer'), Gtk.ResponseType.OK).set_name('action')
+        self.set_default_response(Gtk.ResponseType.OK)
+        self.book = Gtk.Notebook()
+        area = self.get_content_area()
+        area.set_border_width(10)
+        area.set_spacing(10)
+        area.pack_start(self.book, True, True, 0)
+
+        self.page('Interface')
+        self.theme = self.choices('Apparence', settings.THEMES, 'Aperçu immédiat. Annuler rétablit le thème précédent.')
+        self.lang = self.choices('Langue', [('system', tr('Système')), ('fr', 'Français'), ('en', 'English')],
+                                 tr('La langue change à la prochaine ouverture d’UndA.'))
+        about = label('UndA '+__version__)
+        about.set_selectable(True)
+        self.field('Version', about)
+
+        self.page('Commandes')
+        self.step = self.choices('Pas au démarrage', [('0.01', '0,01'), ('0.1', '0,1'), ('1.0', '1'), ('10.0', '10 mm')],
+                                 'Longueur d’un déplacement quand UndA s’ouvre.')
+        self.power = Gtk.SpinButton.new_with_range(1, 1000, 10)
+        self.field('Consigne de broche S', self.power, 'Pour le bouton Démarrer. Les parcours gardent la consigne écrite dans leur fichier.')
+        self.keys = self.toggle('Flèches du clavier', 'Déplacer X et Y avec les flèches dès l’ouverture. Désactivé, un appui par erreur ne bouge rien.')
+
+        self.page('Connexion')
+        self.port = Gtk.ComboBoxText()
+        self.field('Port série', self.port)
+        row = Gtk.Box(spacing=8)
+        self.notice = self.help('')
+        row.pack_start(self.notice, True, True, 0)
+        self.grant = Gtk.Button(label=tr('Autoriser ce port'), valign=Gtk.Align.CENTER)
+        self.grant.connect('clicked', self.repair)
+        self.grant.set_no_show_all(True)
+        refresh = Gtk.Button(label=tr('Actualiser'), valign=Gtk.Align.CENTER)
+        refresh.connect('clicked', lambda *_: self.list_ports(self.port.get_active_id()))
+        row.add(self.grant)
+        row.add(refresh)
+        self.wide(row)
+        self.profile = Gtk.CheckButton(label=tr('Revenir aux réglages de CNC connus de l’atelier'))
+        changed = prefs.current['machine']
+        self.profile.set_sensitive(bool(changed))
+        self.wide(self.profile)
+        self.wide(self.help(tr('Réglages acceptés en plus : {}').format(', '.join(f'${k}={v:g}' for k, v in changed.items())) if changed
+                            else tr('UndA compare la CNC aux réglages de la sauvegarde de l’atelier à chaque connexion.')))
+        self.generation = 0
+        self.port.connect('changed', self.probe)
+        self.connect('destroy', self.invalidate)
+        self.fill(prefs.current)
+        self.theme.connect('changed', lambda *_: self.preview(self.theme.get_active_id()))
+        self.show_all()
+
+    def fill(self, values):
+        values = {**prefs.DESK, **values}
+        self.theme.set_active_id(values['theme'])
+        self.lang.set_active_id(values['language'])
+        self.step.set_active_id(values['step'] if values['step'] != 'hold' else '1.0')
+        self.power.set_value(values['spindle'])
+        self.keys.set_active(values['keyboard'])
+        self.list_ports(values['port'])
+
+    def edit(self):
+        theme = prefs.current['theme']
+        try:
+            while True:
+                answer = self.run()
+                if answer == 1:
+                    self.fill(prefs.DEFAULTS)
+                    continue
+                if answer != Gtk.ResponseType.OK:
+                    return False
+                try:
+                    prefs.persist({**prefs.current, 'theme': self.theme.get_active_id(), 'language': self.lang.get_active_id(),
+                                   'step': self.step.get_active_id(), 'spindle': self.power.get_value_as_int(),
+                                   'keyboard': self.keys.get_active(), 'port': self.port.get_active_id(),
+                                   'machine': {} if self.profile.get_active() else prefs.current['machine']})
+                    theme = prefs.current['theme']
+                    return True
+                except (OSError, ValueError):
+                    self.notice.set_text(tr('Enregistrement impossible'))
+        finally:
+            self.preview(theme)
+            self.destroy()
+
+
+class Home(Desk):
+    virtual = False
+    states = {**STATES, 'OFF': 'CNC non connectée', 'CONNECTING': 'Connexion à la CNC', 'RUN': 'Usinage en cours'}
+    again = 'Reconnecter la CNC'
+    launch_engine = staticmethod(driver.start)      # Replaced by the tests.
+    question = App.question
+
+    def __init__(self, path=None):
+        self.built = False
+        self.boards, self.title_of_kit, self.importing = {}, '', False
+        self.practice = None
+        self.kept = None                # Latest height map written on the disk.
+        self.awake = None               # Keeps the PC from sleeping while connected.
+        self.journal = None
+        self.guard, self.low = power.LowBattery(), False
+        super().__init__(Skin())
+        self.built = True
+        self.set_title('UndA')
+        self.set_position(Gtk.WindowPosition.CENTER)
+        self.set_icon_from_file(str(ICON))
+        self.size.set_active_id(prefs.current['step'])
+        self.power.set_value(prefs.current['spindle'])
+        self.keyboard.set_active(prefs.current['keyboard'])
+        self.connect('delete-event', self.leaving)
+        self.connect('destroy', lambda *_: Gtk.main_quit())
+        self.slow_timer = GLib.timeout_add_seconds(5, self.watch_power)
+        self.drag_dest_set(Gtk.DestDefaults.ALL, [], Gdk.DragAction.COPY)
+        self.drag_dest_add_uri_targets()
+        self.connect('drag-data-received', self.dropped)
+        self.fill_menu()
+        if path:
+            self.open_kit(path)
+        else:
+            self.reopen()
+
+    # Services expected by the settings dialog.
+    def appearance(self):
+        self.app.appearance()
+
+    # Building.
+    def head(self, top):
+        self.kit_button = Gtk.MenuButton(label=tr('Ouvrir un kit'))
+        self.kit_button.set_name('secondary')
+        self.kit_menu = Gtk.Menu()
+        self.kit_button.set_popup(self.kit_menu)
+        self.gear = button(tr('Réglages'), self.configure)
+        more = Gtk.MenuButton(label=tr('Plus'))
+        menu = Gtk.Menu()
+        for text, action in (('S’entraîner sans machine', self.train), ('Relevés et journaux', lambda: reveal(FOLDER)),
+                             ('Ouvrir UndA classique', self.classic)):
+            item = Gtk.MenuItem(label=tr(text))
+            item.connect('activate', lambda _, run=action: run())
+            menu.append(item)
+        menu.show_all()
+        more.set_popup(menu)
+        for widget in (self.kit_button, self.gear, more):
+            top.add(widget)
+
+    def line(self, outer):
+        row = box(True, 10)
+        self.link_note = label('', 'warning')
+        self.link_note.set_max_width_chars(110)
+        row.pack_start(self.link_note, True, True, 0)
+        self.link_button = button('', self.plug, 'small')
+        row.add(self.link_button)
+        outer.add(row)
+
+    # Kit.
+    def fill_menu(self):
+        for child in self.kit_menu.get_children():
+            child.destroy()
+        for board, faces in self.boards.items():
+            for face in faces:
+                here = (board, face) == (self.board, self.face)
+                item = Gtk.MenuItem(label=('✓ ' if here else '    ')+board_name(board)+' · '+tr('Face')+' '+face.upper())
+                item.connect('activate', lambda _, b=board, f=face: self.pick(b, f))
+                self.kit_menu.append(item)
+        if self.boards:
+            self.kit_menu.append(Gtk.SeparatorMenuItem())
+        item = Gtk.MenuItem(label=tr('Changer de kit') if self.boards else tr('Ouvrir un kit'))
+        item.connect('activate', lambda *_: self.choose())
+        self.kit_menu.append(item)
+        self.kit_menu.show_all()
+        self.kit_button.set_label(board_name(self.board)+' · '+tr('Face')+' '+self.face.upper() if self.board else tr('Ouvrir un kit'))
+        self.kit_button.set_tooltip_text(self.title_of_kit)
+
+    def reopen(self):
+        """Last kit, already verified when it was imported and verified again here."""
+        source = core.DATA/'kits'/prefs.current['kit']/'source.zip'
+        if prefs.current['kit'] and source.is_file():
+            self.open_kit(source, (prefs.current['board'], prefs.current['face']))
+
+    def choose(self):
+        dialog = Gtk.FileChooserNative.new(tr('Ouvrir le kit ZIP'), self, Gtk.FileChooserAction.OPEN, tr('Ouvrir'), tr('Annuler'))
+        found = Gtk.FileFilter()
+        found.set_name(tr('Archives ZIP'))
+        found.add_pattern('*.[zZ][iI][pP]')
+        dialog.add_filter(found)
+        if dialog.run() == Gtk.ResponseType.ACCEPT:
+            self.open_kit(Path(dialog.get_filename()))
+        dialog.destroy()
+
+    def dropped(self, _, context, x, y, data, info, when):
+        uris = data.get_uris()
+        path = Gio.File.new_for_uri(uris[0]).get_path() if len(uris) == 1 else None
+        if path and Path(path).is_file():
+            self.open_kit(Path(path))
+
+    def open_kit(self, path, wanted=None):
+        if self.importing or self.cnc_do.busy:
+            return
+        self.importing = True
+        self.say(tr('Import et vérification…'))
+        def work():
+            try:
+                found = core.load(path)
+            except (ValueError, OSError) as exc:
+                GLib.idle_add(done, None, str(exc))
+            else:
+                GLib.idle_add(done, found, '')
+        def done(found, reason):
+            self.importing = False
+            if self.closed:
+                return False
+            if not found:
+                self.say(tr('Action refusée · ')+tr(reason), 'bad')
+                return False
+            if not core.trusted(found[0]):
+                self.say(tr('Kit générique en aperçu. Empreinte de confiance requise.'), 'warn')
+                return False
+            self.pin, self.title_of_kit, self.boards = found
+            board, face = wanted if wanted and wanted[1] in self.boards.get(wanted[0], ()) else (next(iter(self.boards)), None)
+            self.pick(board, face or next(iter(self.boards[board])), True)
+            return False
+        threading.Thread(target=work, daemon=True).start()
+
+    def pick(self, board, face, fresh=False):
+        """Another board or side: every origin must be made again."""
+        if self.cnc_do.busy:
+            self.say(tr('Attendre la fin du mouvement avant de changer de carte'), 'warn')
+            return
+        if not fresh and board == self.board:
+            if face != self.face:
+                self.flip()
+                self.remember()
+            return
+        self.board, self.face = board, face
+        self.faces = {k: v[1] for k, v in self.boards[board].items()}
+        self.paths = steps(core.DATA/'kits'/self.pin, board)
+        self.finished, self.tool_used = {}, False
+        self.new_map()
+        if self.cnc_do.position:
+            self.cnc_do.forget('XYZ')
+        self.fill()
+        self.load()
+        self.say(self.title_of_kit)
+        self.remember()
+
+    def new_map(self):
+        self.settings = self.faces.get(self.face)
+        self.relief = Relief(grid(self.settings)) if self.settings else None
+        self.corrected = self.depth_view = self.drawn_map = None
+        self.free.set_active(False)
+
+    def flip(self):
+        super().flip()
+        self.remember()
+
+    def remember(self):
+        self.fill_menu()
+        try:
+            prefs.persist({**prefs.current, 'kit': self.pin, 'board': self.board, 'face': self.face})
+        except (OSError, ValueError):
+            pass
+
+    # Connection.
+    def machine(self):
+        self.cnc, self.cnc_do = None, Remote()
+        self.cnc_do.refused = lambda text: self.say(tr(text), 'warn')
+        self.cnc_do.heard = self.write_journal
+
+    def plug(self):
+        if self.cnc_do.process is None:
+            self.restart()
+        elif not self.cnc_do.busy:
+            self.unplug()
+
+    def unplug(self):
+        self.cnc_do.close()
+        self.rest()
+        self.machine()
+        self.was = ''
+        self.say('')
+
+    def restart(self):
+        """First call: nothing is opened. Later: connect, or connect again after a fault."""
+        if not self.built:
+            super().restart()
+            return
+        old = self.cnc_do.close()
+        if old:                     # It may still be parking: the port stays busy until it leaves.
+            try:
+                old.wait(3)
+            except subprocess.TimeoutExpired:
+                self.say(tr('Le moteur termine son arrêt. Réessayer dans quelques secondes.'), 'warn')
+                return
+        path = self.device()
+        if not path or not self.question(
+                tr('Connecter la vraie CNC ?'),
+                tr('Aucune gravure en cours, UGS fermé, broche coupée à son interrupteur, arrêt d’urgence à portée de main.')+'\n\n'
+                + tr('La CNC peut redémarrer à l’ouverture du port : les zéros X, Y et Z seront à refaire.'), tr('Connecter'))[0]:
+            return
+        self.unplug()
+        self.new_map()
+        self.fill()
+        self.load()
+        self.tool_used = False
+        self.open_journal()
+        self.stay_awake()
+        self.cnc_do.connect(self.launch_engine(path, self.expected() if prefs.current['machine'] else {}))
+        self.path = path
+
+    def expected(self):
+        return {**grbl.PROFILE, **{int(k): v for k, v in prefs.current['machine'].items()}}
+
+    def device(self):
+        """Path of the port, or None with the reason on screen."""
+        if not bridge.closed():
+            self.say(tr('Fermer UGS : un seul programme peut parler à la CNC.'), 'warn')
+            return None
+        try:
+            found = ports.inspect(prefs.current['port'])
+        except ValueError:
+            found = ports.Device('', 'invalid')
+        if found.state == 'denied':
+            settings.request(self, found, lambda text: self.say(text))
+        elif found.state != 'ready':
+            self.say(settings.summary(found), 'warn')
+        return found.path if found.state == 'ready' else None
+
+    def ask(self, action, *args, **options):
+        """Orders of the desk, or the yes or no question of the settings helpers."""
+        if isinstance(action, str):
+            return self.question('UndA', action, tr('Confirmer'))[0]
+        return super().ask(action, *args, **options)
+
+    def differences(self):
+        """Settings read which are not those of the workshop."""
+        found = self.cnc_do.differences
+        text = '\n'.join(f'${k} · {setting_name(k)} : '+tr('attendu {}, lu {}').format(f'{a:g}', '–' if b is None else f'{b:g}')
+                         for k, (a, b) in sorted(found.items()))
+        allowed = bool(found) and all(str(k) in prefs.ADOPTED and b is not None for k, (_, b) in found.items())
+        if not allowed:
+            text += '\n\n'+tr('Les fichiers des kits dépendent de ces réglages : UndA ne peut pas les accepter. Les corriger sur la CNC.')
+        else:
+            text += '\n\n'+tr('Accepter seulement si vous avez changé ces réglages vous-même. De mauvais pas par mm faussent toutes les dimensions.')
+        if self.question(tr('Réglages de CNC différents'), text, tr('Accepter ces réglages') if allowed else None)[0] and allowed:
+            try:
+                prefs.persist({**prefs.current, 'machine': {**prefs.current['machine'], **{str(k): b for k, (_, b) in found.items()}}})
+            except (OSError, ValueError):
+                self.say(tr('Enregistrement impossible'), 'bad')
+                return
+            self.restart()
+
+    def stay_awake(self):
+        """A sleeping PC would leave the tool still in the copper with the spindle on."""
+        try:
+            self.awake = subprocess.Popen(['systemd-inhibit', '--what=idle:sleep:handle-lid-switch', '--who=UndA', '--why=CNC', 'cat'],
+                                          stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError:
+            self.awake = None
+
+    def rest(self):
+        if self.awake:
+            self.awake.stdin.close()
+            self.awake = None
+        if self.journal:
+            self.journal.close()
+            self.journal = None
+
+    # Records.
+    def stamp(self, kind, end):
+        folder = FOLDER/kind
+        folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+        name = f'{datetime.now():%Y%m%d-%H%M%S}-{board_name(self.board or "sans-kit").replace(" ", "-")}-{self.face}'
+        return folder/(name+end)
+
+    def open_journal(self):
+        try:
+            self.journal = self.stamp('journaux', '.log').open('a', encoding='utf-8')
+        except OSError:
+            self.say(tr('Journal impossible à écrire. Les commandes restent disponibles.'), 'warn')
+
+    def write_journal(self, lines):
+        """In the window, never in the engine: a slow disk must not delay the CNC."""
+        if self.journal:
+            try:
+                self.journal.writelines(f'{when:.2f} {way} {text}\n' for when, way, text in lines)
+                self.journal.flush()
+            except OSError:
+                self.journal = None
+
+    def keep_map(self):
+        scan = self.cnc_do.scan
+        if scan and scan['points']:
+            try:
+                core.save(self.stamp('releves', '.json'), dict(pin=self.pin, board=self.board, face=self.face, status=scan['status'],
+                          points=[[*n, z] for n, z in scan['points'].items()], doubtful=[list(n) for n in scan['doubtful']]))
+            except (OSError, ValueError):
+                self.say(tr('Relevé non enregistré : contrôler l’espace disque. Il reste utilisable dans cette fenêtre.'), 'warn')
+
+    def poll_correction(self):
+        before = self.corrected
+        super().poll_correction()
+        if self.corrected and self.corrected != before:
+            try:
+                core.atomic(self.stamp('releves', '-corrige.gcode'), self.corrected.read_bytes())
+            except (OSError, ValueError):
+                self.say(tr('Copie du fichier corrigé impossible : contrôler l’espace disque.'), 'warn')
+
+    # Clock.
+    def advance(self, real):
+        s = self.cnc_do
+        s.poll()
+        # The clip came back: the confirmation given before a cut is over.
+        if self.free.get_active() and (s.contact or s.busy and s.task in ('PROBE_Z', 'SCAN', 'CHECK')):
+            self.free.set_active(False)
+            if s.state == 'RUN':
+                self.say(tr('Sonde en contact pendant l’usinage : la pince est peut-être restée sur la fraise. Appuyer sur Pause.'), 'bad')
+
+    def follow_state(self):
+        super().follow_state()
+        s = self.cnc_do
+        # At rest for any reason, a stop or a fault included: what was measured is kept.
+        if s.scan and not s.busy:
+            seen = s.scan_id, len(s.scan['points']), s.scan['status']
+            if seen != self.kept:
+                self.kept = seen
+                self.keep_map()
+
+    def watch_power(self):
+        if self.closed:
+            return False
+        self.low = self.guard.update(power.inspect())
+        if self.low and self.cnc_do.state == 'RUN':
+            self.cnc_do.pause()
+            self.say(tr('PC sur batterie : pause demandée. Brancher le secteur avant Play.'), 'warn')
+        return True
+
+    # Guide.
+    def clip_step(self):
+        return tr('En attente du contact…'), None
+
+    def advise(self):
+        s = self.cnc_do
+        if s.state == 'OFF':
+            if self.importing:
+                return tr('Import et vérification…'), '…', None
+            if not self.pin:
+                return tr('Ouvrir le kit de la carte à graver.'), tr('Ouvrir un kit'), self.choose
+            return tr('Brancher la CNC en USB et l’alimenter. Garder la broche coupée à son interrupteur.'), tr('Connecter la CNC'), self.restart
+        if s.state == 'FAULT' and s.fault.kind == 'SETTINGS' and s.differences:
+            return tr('Ce ne sont pas les réglages connus de l’atelier. Rien n’a été envoyé.'), tr('Voir les différences'), self.differences
+        return super().advise()
+
+    def show_state(self):
+        super().show_state()
+        s = self.cnc_do
+        off = s.state == 'OFF'
+        idle = off or s.state in ('READY', 'DONE', 'STOPPED', 'FAULT')
+        self.choice.set_sensitive(idle)
+        self.kit_button.set_sensitive(idle and not self.importing)
+        self.gear.set_sensitive(idle)
+        self.link_button.set_label(tr('Connecter la CNC') if s.process is None else tr('Déconnecter'))
+        self.link_button.set_sensitive(not s.busy and not self.importing)
+        if off:
+            note = tr('Aucun port ouvert. Rien ne peut bouger.')
+        elif s.state == 'FAULT':
+            note = tr('Arrêt de broche envoyé. Vérifier de vos yeux qu’elle ne tourne plus.') if s.quenched else tr('Vérifier la machine avant toute action.')
+        elif s.state == 'CONNECTING':
+            note = tr('Lecture des réglages. Aucun mouvement.')
+        else:
+            note = tr('Vraie CNC')+f' · {self.path} · GRBL {s.version} · '+tr('rester à côté, arrêt d’urgence à portée de main')
+        self.link_note.set_text(note)
+
+    # Other windows.
+    def configure(self):
+        if Setup(self).edit():
+            self.power.set_value(prefs.current['spindle'])
+            self.keyboard.set_active(prefs.current['keyboard'])
+            self.size.set_active_id(prefs.current['step'])
+            self.say(tr('Réglages enregistrés'), 'ok')
+
+    def train(self):
+        """Virtual CNC, in its own window: nothing goes to the real one."""
+        if self.practice and not self.practice.closed:
+            self.practice.present()
+            return
+        self.practice = Desk(self.app, self.pin, self.board, self.face, self.faces)
+        self.practice.set_title(tr('Entraînement sans machine')+' · UndA')
+
+    def classic(self):
+        subprocess.Popen([str(core.ROOT/'UndA'), '--classique'], start_new_session=True,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def leaving(self, *_):
+        if self.cnc_do.busy or self.cnc_do.spinning and self.cnc_do.state != 'FAULT':
+            self.say(tr('Arrêter la CNC et la broche avant de fermer UndA'), 'warn')
+            return True
+        return False
+
+    def close_all(self, *_):
+        GLib.source_remove(self.slow_timer)
+        self.cnc_do.close()
+        self.rest()
+        if self.practice and not self.practice.closed:
+            self.practice.destroy()
+        super().close_all()

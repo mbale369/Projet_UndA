@@ -22,7 +22,7 @@ inconnues en mode actif. Aucun envoi externe ni dépendance installée implicite
 - tools/diagnostics/ : scripts historiques PINOS et notices de référence ; ne pas exécuter sur un profil réel sans validation.
 - prepare.py : assemble le module facultatif engine/ hors Git depuis les sources FIKA de confiance.
 - dist/ : paquets locaux hors Git. install.sh : installation par utilisateur.
-- Lancer ./UndA ou ./UndA --doctor. Tests avec /usr/bin/python3 -B -m unittest discover -s tests.
+- Lancer ./UndA, ./UndA --classique ou ./UndA --doctor. Tests avec /usr/bin/python3 -B -m unittest discover -s tests.
 - tests/isolation.py : dossier personnel temporaire, à importer avant unda dans chaque test_*.py.
 - tests/run.sh : tous les contrôles hors machine ; deux kits R4 en option pour les rejeux et l'interface.
 - unda/style.py : palettes X-Ray Black sombre et claire ; ne pas mettre de couleur ailleurs. unda/probe_map.py : carte des points, affichage seul, aucune décision de qualité.
@@ -163,4 +163,15 @@ Poste CNC virtuel, 26 décembre 2026 (bouton de l'accueil depuis la 1.8.1, versi
 - unda/machine.py : fenêtre de lecture. tests/fake_port.py : faux port série. Aucun test n'ouvre un vrai port.
 - unda/relief.py : relief du palpage et profondeur demandée, affichage seul. `WORKS` dans unda/desk.py : ordre, face et couleur des opérations.
 
-Le moteur du poste virtuel tourne encore dans la fenêtre : le séparer avant de le relier à la vraie CNC. Il ne doit pas lire l'état interne de la CNC virtuelle, seulement ses réponses.
+
+## UndA 2.0.0 — poste relié à la vraie CNC, 26 décembre 2026
+
+Accord de Kiunda du 26 décembre 2026 : l'application peut commander la vraie CNC, gravure comprise, quand Kiunda la lance et
+confirme la connexion. Les règles ci-dessus restent entières pour l'agent et les tests : jamais de vrai port, faux port seulement.
+- unda/driver.py : moteur réel, processus séparé, seul fichier qui commande un port. Tout ordre passe par unda/station.py.
+  Fenêtre perdue ou figée : il se met en sécurité puis quitte. Ne jamais le tuer depuis la fenêtre.
+- unda/remote.py : ce moteur vu par la fenêtre, mêmes noms que Station. unda/home.py : fenêtre principale, étend unda/desk.py.
+- unda/app.py : version classique avec UGS, lancée par `UndA --classique`. Réglages settings.json et verrou unda.lock ;
+  le poste a poste.json et poste.lock. Ne pas mélanger les deux.
+- La simulation reste dans Plus → S'entraîner sans machine. unda/reader.py reste en lecture seule.
+- Tests : tests/test_driver.py et tests/ui_home.py.

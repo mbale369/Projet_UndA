@@ -1,4 +1,4 @@
-# UndA 1.8.1 sur Lubuntu
+# UndA 2.0.0 sur Lubuntu
 
 Copier le ZIP sur le PC. Les commandes ci-dessous supposent un terminal ouvert dans son dossier. Utiliser le compte habituel. Débrancher la machine pour toute l’installation et les essais. Fermer UndA et Universal Gcode Sender (UGS), le logiciel qui pilote la machine.
 
@@ -7,7 +7,7 @@ Copier le ZIP sur le PC. Les commandes ci-dessous supposent un terminal ouvert d
 Depuis le dossier qui contient le ZIP, machine débranchée, UndA et UGS fermés :
 
 ```sh
-nom=UndA-1.8.1-Lubuntu-FIKA
+nom=UndA-2.0.0-Lubuntu-FIKA
 dossier=$(mktemp -d "$HOME/UndA-install.XXXXXX") &&
 unzip -q "$nom.zip" -d "$dossier" &&
 cd "$dossier/$nom" &&
@@ -15,7 +15,7 @@ sha256sum -c --quiet SHA256SUMS &&
 sh install.sh --upgrade
 ```
 
-Pour la version publique, remplacer la première ligne par `nom=UndA-1.8.1-Lubuntu`.
+Pour la version publique, remplacer la première ligne par `nom=UndA-2.0.0-Lubuntu`.
 
 Si `--upgrade` refuse l’installation (lanceur modifié ou dossier mélangé), mettre les deux lanceurs de côté puis installer proprement. Ne pas supprimer les anciens dossiers de version.
 
@@ -26,7 +26,7 @@ sh install.sh
 ~/.local/bin/unda --doctor
 ```
 
-Si le menu du bureau garde l’ancienne entrée, lancer une fois `sh install.sh --repair-launchers`. Le diagnostic doit afficher `UndA 1.8.1` et `UndA installation · OK`.
+Si le menu du bureau garde l’ancienne entrée, lancer une fois `sh install.sh --repair-launchers`. Le diagnostic doit afficher `UndA 2.0.0` et `UndA installation · OK`.
 
 ## 1. Préparer le poste
 
@@ -50,13 +50,13 @@ sudo apt install python3 python3-gi gir1.2-gtk-3.0 librsvg2-common unzip openssl
 Comparer la première empreinte avec celle du PC de départ, obtenue par un canal fiable. En cas de différence ou d’erreur, arrêter. Le contrôle interne détecte une copie défectueuse, il ne garantit pas l’origine du ZIP.
 
 ```sh
-sha256sum UndA-1.8.1-Lubuntu-FIKA.zip
+sha256sum UndA-2.0.0-Lubuntu-FIKA.zip
 ```
 
 Dans le même terminal, sans réutiliser un ancien dossier, lancer les commandes suivantes. Pour la version publique, retirer `-FIKA` du nom et de la variable. Elle ne contient pas le moteur FIKA.
 
 ```sh
-nom=UndA-1.8.1-Lubuntu-FIKA
+nom=UndA-2.0.0-Lubuntu-FIKA
 dossier=$(mktemp -d "$HOME/UndA-install.XXXXXX") &&
 unzip -q "$nom.zip" -d "$dossier" &&
 cd "$dossier/$nom" &&
@@ -67,7 +67,7 @@ Continuer uniquement après le message de réussite.
 
 ## 3. Préparer UGS si nécessaire
 
-Le paquet 1.8.1 est léger : il ne contient pas UGS. Si UGS 2.1.27 est déjà reconnu, conserver son installation. Sur un PC sans UGS, copier `ugs-2.1.27-linux-x64.tar.gz` depuis le dossier extrait d’un paquet UndA 1.6.6 vers le dossier courant, puis installer dans un emplacement libre. Conserver toute installation existante. La [version officielle 2.1.27](https://github.com/winder/Universal-G-Code-Sender/releases/tag/v2.1.27) est aussi disponible séparément.
+Le paquet 2.0.0 est léger : il ne contient pas UGS. Si UGS 2.1.27 est déjà reconnu, conserver son installation. Sur un PC sans UGS, copier `ugs-2.1.27-linux-x64.tar.gz` depuis le dossier extrait d’un paquet UndA 1.6.6 vers le dossier courant, puis installer dans un emplacement libre. Conserver toute installation existante. La [version officielle 2.1.27](https://github.com/winder/Universal-G-Code-Sender/releases/tag/v2.1.27) est aussi disponible séparément.
 
 ```sh
 dest="$HOME/Applications/UGS"
@@ -115,13 +115,17 @@ Si le programme refuse une installation personnalisée, conserver les fichiers e
 "$HOME/.local/bin/unda"
 ```
 
-Vérifier la version 1.8.1, le chemin UGS et la présence du profil et du journal. Un port absent est attendu pendant le test hors machine. Les données restent dans `~/.local/share/unda`. Les kits des circuits sont séparés du logiciel. Si le diagnostic affiche une installation incomplète ou mélangée, ne pas copier des fichiers isolés d’une version à l’autre : réinstaller depuis un ZIP complet et vérifié.
+Vérifier la version 2.0.0, le chemin UGS et la présence du profil et du journal. Un port absent est attendu pendant le test hors machine. Les données restent dans `~/.local/share/unda`. Les kits des circuits sont séparés du logiciel. Si le diagnostic affiche une installation incomplète ou mélangée, ne pas copier des fichiers isolés d’une version à l’autre : réinstaller depuis un ZIP complet et vérifié.
 
 ## 5. Vérifier les fonctions disponibles
 
 - Avec un ZIP FIKA V2 ou V3 R4 reconnu et le moteur présent, vérifier « Correction FIKA » et la grille. L’opérateur lance le palpage dans UGS. UndA contrôle le relevé, applique la correction adaptative et vérifie le cuivre, puis le contour sur B. Tout refus impose de contrôler les résultats. Lire le guide avant utilisation.
 - Le format générique unda.v1 signé permet la capture contrôlée. Il ne produit pas de correction adaptative. « Étapes » conserve un repère manuel par kit, carte et face. Il ne valide aucune opération physique.
 - Garder UndA ouvert. Toutes les cinq secondes, même fenêtre réduite, il consulte la batterie du PC. Après au moins cinq secondes de décharge confirmée hors secteur sous 60 %, il signale le risque, sauvegarde la sélection disponible et bloque une nouvelle préparation. Un secteur détecté ou indéterminé inhibe ces actions. À 60 % exactement, aucune alerte. Vérifier la présence du pourcentage et le changement d’état du chargeur hors machine. Si la batterie est indisponible, aucune détection fiable n’est possible.
+
+## Deux entrées de menu
+
+**UndA** ouvre le poste CNC, qui commande la machine lui-même. **UndA classique (UGS)** ouvre l’ancienne interface. Chacune a ses réglages. Un seul programme à la fois peut parler à la CNC : fermer UGS avant de connecter le poste.
 
 ## 6. Pause et Play avec UGS
 

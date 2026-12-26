@@ -21,6 +21,7 @@ version=$(/usr/bin/python3 -IB -c 'import runpy; print(runpy.run_path("unda/__in
 dest="$HOME/.local/lib/unda/$version"
 bin="$HOME/.local/bin/unda"
 entry="$HOME/.local/share/applications/unda.desktop"
+classic="$HOME/.local/share/applications/unda-classique.desktop"
 # GNOME may keep the original versioned Exec in its running application grid.
 # Only redirect unmodified, inactive launchers. Never alter the active target.
 redirect_legacy() {
@@ -50,13 +51,15 @@ fi
 upgrade=no
 if [ "${1:-}" = --upgrade ]; then
   case "$(readlink "$bin")" in
-    "$HOME/.local/lib/unda/1.0.0/UndA"|"$HOME/.local/lib/unda/1.1.0/UndA"|"$HOME/.local/lib/unda/1.1.1/UndA"|"$HOME/.local/lib/unda/1.1.2/UndA"|"$HOME/.local/lib/unda/1.2.0/UndA"|"$HOME/.local/lib/unda/1.2.1/UndA"|"$HOME/.local/lib/unda/1.3.0/UndA"|"$HOME/.local/lib/unda/1.3.1/UndA"|"$HOME/.local/lib/unda/1.3.2/UndA"|"$HOME/.local/lib/unda/1.3.3/UndA"|"$HOME/.local/lib/unda/1.3.4/UndA"|"$HOME/.local/lib/unda/1.3.5/UndA"|"$HOME/.local/lib/unda/1.3.6/UndA"|"$HOME/.local/lib/unda/1.3.7/UndA"|"$HOME/.local/lib/unda/1.3.8/UndA"|"$HOME/.local/lib/unda/1.3.8-controle-palpage/UndA"|"$HOME/.local/lib/unda/1.3.9-palpage-local/UndA"|"$HOME/.local/lib/unda/1.4.0/UndA"|"$HOME/.local/lib/unda/1.4.1/UndA"|"$HOME/.local/lib/unda/1.4.2/UndA"|"$HOME/.local/lib/unda/1.5.0/UndA"|"$HOME/.local/lib/unda/1.5.1/UndA"|"$HOME/.local/lib/unda/1.5.2/UndA"|"$HOME/.local/lib/unda/1.6.0/UndA"|"$HOME/.local/lib/unda/1.6.1/UndA"|"$HOME/.local/lib/unda/1.6.2/UndA"|"$HOME/.local/lib/unda/1.6.3/UndA"|"$HOME/.local/lib/unda/1.6.4/UndA"|"$HOME/.local/lib/unda/1.6.5/UndA"|"$HOME/.local/lib/unda/1.6.6/UndA"|"$HOME/.local/lib/unda/1.6.7/UndA"|"$HOME/.local/lib/unda/1.6.8/UndA"|"$HOME/.local/lib/unda/1.6.9/UndA"|"$HOME/.local/lib/unda/1.6.10/UndA"|"$HOME/.local/lib/unda/1.7.0/UndA"|"$HOME/.local/lib/unda/1.7.1/UndA"|"$HOME/.local/lib/unda/1.8.0/UndA")
+    "$HOME/.local/lib/unda/1.0.0/UndA"|"$HOME/.local/lib/unda/1.1.0/UndA"|"$HOME/.local/lib/unda/1.1.1/UndA"|"$HOME/.local/lib/unda/1.1.2/UndA"|"$HOME/.local/lib/unda/1.2.0/UndA"|"$HOME/.local/lib/unda/1.2.1/UndA"|"$HOME/.local/lib/unda/1.3.0/UndA"|"$HOME/.local/lib/unda/1.3.1/UndA"|"$HOME/.local/lib/unda/1.3.2/UndA"|"$HOME/.local/lib/unda/1.3.3/UndA"|"$HOME/.local/lib/unda/1.3.4/UndA"|"$HOME/.local/lib/unda/1.3.5/UndA"|"$HOME/.local/lib/unda/1.3.6/UndA"|"$HOME/.local/lib/unda/1.3.7/UndA"|"$HOME/.local/lib/unda/1.3.8/UndA"|"$HOME/.local/lib/unda/1.3.8-controle-palpage/UndA"|"$HOME/.local/lib/unda/1.3.9-palpage-local/UndA"|"$HOME/.local/lib/unda/1.4.0/UndA"|"$HOME/.local/lib/unda/1.4.1/UndA"|"$HOME/.local/lib/unda/1.4.2/UndA"|"$HOME/.local/lib/unda/1.5.0/UndA"|"$HOME/.local/lib/unda/1.5.1/UndA"|"$HOME/.local/lib/unda/1.5.2/UndA"|"$HOME/.local/lib/unda/1.6.0/UndA"|"$HOME/.local/lib/unda/1.6.1/UndA"|"$HOME/.local/lib/unda/1.6.2/UndA"|"$HOME/.local/lib/unda/1.6.3/UndA"|"$HOME/.local/lib/unda/1.6.4/UndA"|"$HOME/.local/lib/unda/1.6.5/UndA"|"$HOME/.local/lib/unda/1.6.6/UndA"|"$HOME/.local/lib/unda/1.6.7/UndA"|"$HOME/.local/lib/unda/1.6.8/UndA"|"$HOME/.local/lib/unda/1.6.9/UndA"|"$HOME/.local/lib/unda/1.6.10/UndA"|"$HOME/.local/lib/unda/1.7.0/UndA"|"$HOME/.local/lib/unda/1.7.1/UndA"|"$HOME/.local/lib/unda/1.8.0/UndA"|"$HOME/.local/lib/unda/1.8.1/UndA")
       old=$(dirname "$(readlink "$bin")");;
     *) echo "Lanceur non reconnu"; exit 1;;
   esac
-  if [ -f "$HOME/.local/share/unda/unda.lock" ]; then
-    flock -n "$HOME/.local/share/unda/unda.lock" true || { echo "Close UndA before updating"; exit 1; }
-  fi
+  for lock in unda.lock poste.lock; do
+    if [ -f "$HOME/.local/share/unda/$lock" ]; then
+      flock -n "$HOME/.local/share/unda/$lock" true || { echo "Close UndA before updating"; exit 1; }
+    fi
+  done
   [ "$(readlink "$bin")" = "$old/UndA" ] && [ -f "$entry" ] && [ ! -L "$entry" ] &&
     cmp -s "$entry" "$old/unda.desktop" || { echo "Installation personnalisée ou introuvable"; exit 1; }
   if [ -d "$old/engine" ] && [ ! -d engine ]; then
@@ -80,8 +83,8 @@ cat >"$stage/unda.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=UndA
-Comment=Prepare UGS and save probe measurements
-Comment[fr]=Préparer le palpage et conserver les relevés UGS
+Comment=Drive the CNC: probe, engrave, drill and cut boards
+Comment[fr]=Piloter la CNC : palper, graver, percer et découper les cartes
 Exec="$bin" %f
 StartupWMClass=unda
 Icon=$dest/unda/icon.svg
@@ -89,7 +92,11 @@ Terminal=false
 Categories=Utility;Engineering;
 StartupNotify=false
 EOF
-if command -v desktop-file-validate >/dev/null; then desktop-file-validate "$stage/unda.desktop"; fi
+# The classic version, with UGS, keeps its own menu entry, settings and history.
+sed -e 's/^Name=.*/Name=UndA classique (UGS)/' -e 's/^StartupWMClass=.*/StartupWMClass=unda-classique/' \
+    -e 's/^Comment=.*/Comment=Prepare UGS and save probe measurements/' -e 's/^Comment\[fr\]=.*/Comment[fr]=Préparer le palpage et conserver les relevés UGS/' \
+    -e 's/^Exec=\(.*\) %f$/Exec=\1 --classique %f/' "$stage/unda.desktop" >"$stage/unda-classique.desktop"
+if command -v desktop-file-validate >/dev/null; then desktop-file-validate "$stage/unda.desktop" "$stage/unda-classique.desktop"; fi
 mv -T "$stage" "$dest"
 if [ "$upgrade" = yes ]; then
   ln -s "$dest/UndA" "$dest/new-link"
@@ -101,5 +108,6 @@ else
   ln -s "$dest/UndA" "$bin"
   cp -n "$dest/unda.desktop" "$entry"
 fi
+if [ ! -L "$classic" ]; then cp "$dest/unda-classique.desktop" "$classic"; fi
 echo "UndA est installé dans $dest. Lancer depuis le menu ou ~/.local/bin/unda"
 "$bin" --doctor || echo "Diagnostic incomplet. Vérifier le guide avant de préparer UGS."

@@ -46,13 +46,20 @@ class ToolpathTest(unittest.TestCase):
     def test_every_sentence_has_an_english_version(self):
         texts = set(grbl.ERRORS.values()) | set(grbl.ALARMS.values()) | {t for pair in sender.FAULTS.values() for t in pair}
         root = Path(toolpath.__file__).parent
-        for name in ('simulator', 'gcode', 'station', 'desk', 'machine', 'reader'):
-            for node in ast.walk(ast.parse((root/(name+'.py')).read_text())):
+        for name in ('simulator', 'gcode', 'station', 'desk', 'machine', 'reader', 'home', 'driver'):
+            tree = ast.parse((root/(name+'.py')).read_text())
+            docs = {n.body[0].value.value for n in ast.walk(tree) if isinstance(n, (ast.Module, ast.ClassDef, ast.FunctionDef))
+                    and n.body and isinstance(n.body[0], ast.Expr) and isinstance(n.body[0].value, ast.Constant)}
+            for node in ast.walk(tree):
                 if isinstance(node, ast.Call) and getattr(node.func, 'id', '') in ('tr', 'ValueError', 'Refused') and node.args and isinstance(node.args[0], ast.Constant):
                     texts.add(node.args[0].value)
                 if isinstance(node, ast.Assign) and node.targets[0].__class__ is ast.Name and node.targets[0].id in ('STATES', 'PAUSE', 'FAILURES', 'TASKS', 'GESTURES', 'WORKS', 'PORTS', 'NAMES'):
                     value = ast.literal_eval(node.value)
                     texts |= {v[0] if isinstance(v, tuple) else v for v in value.values()} if isinstance(value, dict) else {b for _, b in value}
+                if name == 'home' and isinstance(node, ast.Constant) and isinstance(node.value, str) and re.search('[éèàêô’]| [a-z]+ ', node.value) and node.value not in docs:
+                    texts.add(node.value)
+                if name == 'home' and isinstance(node, ast.Assign) and getattr(node.targets[0], 'id', '') in ('SETTINGS', 'AXES'):
+                    texts |= set(ast.literal_eval(node.value).values())
                 if name in ('reader', 'machine') and isinstance(node, ast.keyword) and node.arg == 'reason' and isinstance(node.value, ast.Constant):
                     texts.add(node.value.value)
                 target = node.targets[0] if isinstance(node, ast.Assign) else None
