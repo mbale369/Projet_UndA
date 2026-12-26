@@ -11,7 +11,7 @@ with tempfile.TemporaryDirectory(prefix='UndA test ') as home:
         (root/version).mkdir(parents=True)
         shutil.copy2('UndA',root/version/'UndA')
     subprocess.run(['sh','install.sh'],env=env,check=True)
-    active=root/'2.1.0/UndA'
+    active=root/'2.2.0/UndA'
     old=root/'1.0.0/UndA'
     custom=root/'1.1.0/UndA'
     custom.write_text('custom')
@@ -23,7 +23,7 @@ with tempfile.TemporaryDirectory(prefix='UndA test ') as home:
         assert old.with_name('UndA-original').read_bytes()==P('UndA').read_bytes()
         assert custom.read_text()=='custom'
         output=subprocess.check_output([old,'--doctor'],env=env,text=True)
-        assert 'UndA 2.1.0' in output
+        assert 'UndA 2.2.0' in output
     entries=P(home)/'.local/share/applications'
     assert '--classique %f' in (entries/'unda-classique.desktop').read_text()
     assert '--classique' not in (entries/'unda.desktop').read_text()

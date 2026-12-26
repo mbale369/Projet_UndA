@@ -18,7 +18,7 @@ class Remote:
         self.scan, self.scan_id = None, None
         self.confirmed, self.factor = 0, 1.0
         self.track = SimpleNamespace(index=0)
-        self.message = self.notice = self.version = ''
+        self.message = self.notice = self.version = self.blocked = ''
         self.differences = {}
         self.traffic = deque(maxlen=400)
         self.refused = lambda text: None    # Set by the window.
@@ -85,7 +85,7 @@ class Remote:
             self.state, self.fault = 'FAULT', SimpleNamespace(kind=kind, detail=detail)
             self.differences = {int(k): v for k, v in m.get('differences', {}).items()}
             self.quenched = m.get('quenched', False)
-        for name in ('contact', 'contacts', 'clip_seen', 'spinning', 'zeroed', 'confirmed', 'factor', 'version', 'raised', 'message'):
+        for name in ('contact', 'contacts', 'clip_seen', 'spinning', 'zeroed', 'confirmed', 'factor', 'version', 'raised', 'message', 'blocked'):
             if name in m:
                 setattr(self, name, m[name])
         if m.get('position'):
@@ -119,6 +119,9 @@ class Remote:
     # Orders, same names as Station.
     def jog(self, *step):
         self.order('jog', *step, state='STARTING', task='JOG')
+
+    def free_rise(self):
+        self.order('free_rise', state='STARTING', task='JOG')
 
     def hold(self, *way):
         self.order('hold', *way, state='STARTING', task='JOG')

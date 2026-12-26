@@ -22,7 +22,8 @@ from .toolpath import HEIGHT, WIDTH, Scene
 from .virtual_cnc import VirtualCNC
 
 BLANK = 'G21\nG90\nG54\nG1 Z10 F100\nG0 X0 Y0\nG0 X100 Y-80\nM2'
-HOLD = 'hold'
+HOLD, OTHER = 'hold', 'other'
+DEEPEST = 10.0     # One click never goes further down.
 TASKS = {'JOG': 'Déplacement', 'ZERO': 'Zéro', 'HOME': 'Retour au zéro', 'LIFT': 'Montée à Z10', 'SPINDLE': 'Broche',
          'PROBE_Z': 'Palpage du zéro Z', 'SCAN': 'Palpage de la plaque', 'CHECK': 'Contrôle de trois points',
          'OUTLINE': 'Tour de la carte à Z10', 'CONSOLE': 'Commande'}
@@ -178,7 +179,8 @@ class Desk(Gtk.Window):
     def _axes(self, parent, Segments, box, button, label):
         self.size = Segments()
         for size in SIZES:
-            self.size.append(str(size), f'{size:g}'.replace('.', ',')+(' mm' if size == 10 else ''))
+            self.size.append(str(size), f'{size:g}'.replace('.', ','))
+        self.size.append(OTHER, tr('Autre'))
         self.size.append(HOLD, tr('Maintenir'))
         self.size.set_homogeneous(False)
         for choice in self.size.get_children():
@@ -187,6 +189,18 @@ class Desk(Gtk.Window):
         self.size.get_accessible().set_name(tr('Pas du déplacement'))
         self.size.set_tooltip_text(tr('Pas du déplacement. Maintenir : la fraise avance tant que le bouton est enfoncé.'))
         parent.add(self.size)
+        self.other_row = box(True, 6)
+        self.other = Gtk.SpinButton.new_with_range(.01, 50, 1)
+        self.other.set_digits(2)
+        self.other.set_value(2)
+        self.other.get_accessible().set_name(tr('Pas personnalisé en mm'))
+        self.other_row.pack_start(label(tr('Mon pas, en mm'), 'step'), True, True, 0)
+        self.other_row.add(self.other)
+        self.other_row.show_all()
+        self.other_row.set_no_show_all(True)
+        self.other_row.hide()
+        self.size.connect('changed', lambda *_: self.other_row.set_visible(self.size.get_active_id() == OTHER))
+        parent.add(self.other_row)
         pad = Gtk.Grid(row_spacing=6, column_spacing=6, halign=Gtk.Align.CENTER)
         self.pad = {}
         for text, name, column, line, way in (('▲\nY+', 'Y plus', 1, 0, (0, 1, 0)), ('◀ X−', 'X moins', 0, 1, (-1, 0, 0)),
@@ -211,6 +225,18 @@ class Desk(Gtk.Window):
         pad.attach(lift, 4, 1, 1, 1)
         self.home, self.up = home, lift
         parent.add(pad)
+        # The reason stays beside the arrows as long as X and Y are refused.
+        self.hint = box(gap=4)
+        self.hint_text = label('', 'warning')
+        self.hint_text.set_max_width_chars(40)
+        self.hint_text.set_justify(Gtk.Justification.LEFT)
+        self.rise = button(tr('Remonter et libérer X et Y'), lambda: self.ask(self.cnc_do.free_rise), 'small')
+        self.hint.add(self.hint_text)
+        self.hint.add(self.rise)
+        self.hint.show_all()
+        self.hint.set_no_show_all(True)
+        self.hint.hide()
+        parent.add(self.hint)
         self.keyboard = Gtk.CheckButton(label=tr('Clavier'), valign=Gtk.Align.CENTER)
         self.keyboard.get_accessible().set_name(tr('Flèches du clavier'))
         self.keyboard.set_tooltip_text(tr('Flèches : X et Y. Page haut et Page bas : Z. Une pression, un pas.'))
@@ -389,8 +415,14 @@ class Desk(Gtk.Window):
 
     def step(self, way):
         if self.size.get_active_id() != HOLD:
-            size = float(self.size.get_active_id())
-            self.ask(self.cnc_do.jog, *(d*size for d in way))
+            self.other.update()
+            size = self.other.get_value() if self.size.get_active_id() == OTHER else float(self.size.get_active_id())
+            down = way[2] < 0
+            if down:
+                size = min(size, DEEPEST)
+            self.ask(self.cnc_do.jog, *(round(d*size, 3) for d in way))
+            if down and size >= 2 and not self.tint:
+                self.say(tr('Descente lente de {} mm, environ {} s. Elle s’arrête au contact de la sonde.').format(f'{size:g}', math.ceil(size)))
         elif way[2] < 0:
             self.say(tr('Descente continue interdite : utiliser les pas'), 'warn')
 
@@ -487,7 +519,7 @@ class Desk(Gtk.Window):
     def before(self):
         """Work already on this face, except the program on screen. Turnover holes cross the board."""
         here = self.work_of(self.selected()), 'corrected' if self.choice.get_active_id() == 'corrected' else self.choice.get_active_id()
-        return [(k, v) for k, v in self.finished.items() if k != here and (WORKS[k[0]][2] == self.face or k[0] == '01')]
+        return [(k, v) for k, v in self.finished.items() if v[1] and k != here and (WORKS[k[0]][2] == self.face or k[0] == '01')]
 
     # Origin.
     def close_prompt(self):
@@ -554,6 +586,26 @@ class Desk(Gtk.Window):
         else:
             self.say(tr('Choisir d’abord un fichier accepté'), 'warn')
 
+    def confirm(self, title, text, yes):
+        """Real machine: a question. Virtual one: nothing to lose."""
+        return True
+
+    def in_order(self):
+        """False when the operator gives up a file already cut, or not expected now."""
+        key, number = self.choice.get_active_id(), self.work_of(self.selected())
+        name = tr(WORKS[number][0]) if number else self.items[int(key)].title if self.items else ''
+        kept = 'corrected' if number in COPPER else key
+        if key in self.cut or number and self.finished.get((number, kept), (0, 0, False))[2]:
+            return self.confirm(tr('Déjà usiné sur cette plaque : {}').format(name),
+                                tr('Le relancer coupe une deuxième fois au même endroit. Pour une autre carte, choisir d’abord Nouvelle plaque dans le menu de la carte.'),
+                                tr('Relancer quand même'))
+        expected = self.following_work() if number else None
+        if number and expected and number != expected:
+            return self.confirm(tr('Ce n’est pas l’étape attendue'),
+                                tr('Fichier choisi : {}. Étape attendue : {}.').format(name, tr(WORKS[expected][0]))+'\n\n'+tr('Un fichier lancé au mauvais moment peut perdre la carte.'),
+                                tr('Lancer ce fichier quand même'))
+        return True
+
     def start(self):
         if not self.ready:      # Never the blank path shown when nothing can be read.
             self.say(tr('Choisir d’abord un fichier accepté'), 'warn')
@@ -566,6 +618,8 @@ class Desk(Gtk.Window):
             return
         if not self.items and name.startswith(('02_', '04_')) and 'RAW' in self.selected().name:
             self.say(tr('Fichier brut : palper, puis graver le fichier corrigé'), 'warn')
+            return
+        if not self.in_order():
             return
         self.depth_view = None
         self.ask(self.cnc_do.start, self.program, self.free.get_active(), mapped)
@@ -611,6 +665,8 @@ class Desk(Gtk.Window):
         if s.busy or s.state == 'CONNECTING':
             return '', '', None
         work = self.following_work() if self.settings else None
+        if self.settings and work is None and self.finished:
+            return self.all_done()
         if self.tool_used and work and not any(k[0] == work for k in self.finished):
             if WORKS[work][2] != self.face:
                 return tr('Cette face est finie. Retourner la plaque sur ses deux trous.'), tr('Plaque retournée'), self.flip
@@ -626,8 +682,6 @@ class Desk(Gtk.Window):
             return self.advise_file()
         if not self.settings:
             return tr('Ouvrir un kit dans UndA pour palper une carte.'), '', None
-        if work is None and self.finished:
-            return tr('Toutes les opérations sont finies.'), '', None
         if work and WORKS[work][2] != self.face:
             return tr('Cette face est finie. Retourner la plaque sur ses deux trous.'), tr('Plaque retournée'), self.flip
         if work and work not in COPPER:
@@ -648,6 +702,9 @@ class Desk(Gtk.Window):
         if not self.free.get_active():
             return tr('6. Retirer la pince de la fraise.'), tr('Pince retirée, fraise libre'), lambda: self.free.set_active(True)
         return tr('7. Tout est prêt. Le fichier choisi est affiché dans Parcours.'), tr('Lancer ce parcours'), self.start
+
+    def all_done(self):
+        return tr('Toutes les opérations sont finies.'), '', None
 
     def advise_file(self):
         """Files without a kit: one after the other, a new Z zero when the tool changes."""
@@ -910,8 +967,13 @@ class Desk(Gtk.Window):
         self.gauge.set_fraction(min(1, part))
         idle = s.state in ('READY', 'DONE', 'STOPPED')
         jogging = idle or s.state in ('TASK', 'STARTING') and s.task == 'JOG'
-        for b in self.pad.values():
-            b.set_sensitive(jogging)
+        why = s.blocked if idle else ''
+        for way, b in self.pad.items():
+            b.set_sensitive(jogging and not (why and (way[0] or way[1])))
+        if self.hint_text.get_text() != tr(why):
+            self.hint_text.set_text(tr(why))
+        self.hint.set_visible(bool(why))
+        self.rise.set_visible(not s.spinning)
         for b in (*self.zeros, self.touch, self.probe_z, self.changed, self.scan_new, self.around, self.launch, self.entry,
                   self.home, self.up, self.spin, self.choice, self.free, self.turnover):
             b.set_sensitive(idle)

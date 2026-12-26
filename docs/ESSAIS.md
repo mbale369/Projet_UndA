@@ -1,3 +1,31 @@
+# UndA 2.2.0 — 26 décembre 2026, archives, plaques et déplacements
+
+**Premier essai sur la vraie CNC, à vide, broche arrêtée. Aucune coupe ni palpage réel.** Les tests automatiques restent sur
+un faux port relié à la CNC virtuelle.
+
+- Vraie CNC (GRBL 1.1f, X et Y sur quelques centimètres, Z de 3 mm vers le haut) : 30 contrôles sur 31. Connexion et réglages,
+  pas de 0,01 à 10 mm en X et Y, clics rapides, ARRÊTER pendant un déplacement et pendant un parcours, position gardée, zéros,
+  arcs, 500 petits segments, ralenti, Pause à Z10 et Play. Retour au point de départ, au millième affiché.
+- Le contrôle manqué : « Maintenir » puis lâché, arrêt affiché 4,13 mm plus loin pour une limite d'essai fixée à 4 mm. Une seconde
+  d'appui avance d'environ 10,4 mm : ne pas utiliser « Maintenir » près d'un obstacle.
+- Non essayés sur la vraie CNC : broche, sonde, palpage, gravure, et la fenêtre 2.2.0 elle-même (son moteur l'a été).
+- Déplacements qui « ne marchaient pas » : trois refus étaient presque invisibles. Après une descente sans zéro Z, X et Y
+  attendent que Z remonte de 1 mm ; une descente se fait à 60 mm/min et les clics suivants attendent ; le sixième clic en
+  attente était perdu sans message. La raison est maintenant affichée à côté des flèches, avec un bouton pour remonter,
+  et chaque refus est écrit dans la console et le journal (`!`). Les règles de sécurité ne changent pas.
+- Pas personnalisé : bouton « Autre », de 0,01 à 50 mm, gardé d'une ouverture à l'autre. Un clic vers le bas ne dépasse
+  jamais 10 mm.
+- Formule adaptative : inchangée. Sur un relevé réel de 110 points, la 1.7.1 et le poste donnent les mêmes mouvements pour les
+  deux faces des cartes V2 et V3 du lot 13. Seul un commentaire (nom du relevé) diffère.
+- Archives dans `~/.local/share/unda/poste/archives` : une gravure corrigée finie y part avec son relevé et sa fiche ; un nouveau
+  calcul archive d'abord le précédent ; les autres fichiers finis y sont copiés. `historique.csv` garde une ligne par lancement.
+- Plaques : « Nouvelle plaque » dans le menu de la carte remet toutes les étapes à faire et garde les archives. Les étapes
+  finies d'une plaque sont retrouvées après la fermeture.
+- Mauvais fichier : une question précède le lancement d'un fichier déjà usiné sur cette plaque, ou qui n'est pas l'étape
+  attendue. Essais : `tests/test_plates.py` et `tests/ui_archive.py`.
+- Limites : UndA ne voit pas quelle plaque est posée ; il se fie à « Nouvelle plaque ». Les fichiers sans kit n'ont pas
+  d'ordre attendu, et leur suivi s'efface à la fermeture.
+
 # UndA 2.1.0 — 26 décembre 2026, fenêtre souple et fichiers de toute origine
 
 **Aucun essai sur la vraie CNC.** Tout est joué sur un faux port relié à la CNC virtuelle.

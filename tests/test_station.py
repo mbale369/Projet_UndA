@@ -67,10 +67,44 @@ class AxesTest(Desk):
             self.s.jog(1)
         self.do(lambda: None)
         self.assertAlmostEqual(self.cnc.machine[0]-x, 4, delta=.002)
+        refused = 0
         for _ in range(40):
-            self.s.jog(1)
+            try:
+                self.s.jog(1)
+            except ValueError as told:
+                refused += 1
+                self.assertIn('attendent', str(told))
         self.do(lambda: None)
+        # Every click is either done or refused aloud, never lost.
+        self.assertAlmostEqual(self.cnc.machine[0]-x, 4+40-refused, delta=.002)
         self.assertLessEqual(self.cnc.machine[0]-x, 11)
+
+    def test_reason_shown_beside_the_arrows_and_way_out(self):
+        self.assertEqual(self.s.blocked, '')
+        self.do(self.s.jog, 0, 0, -1)
+        self.assertEqual(self.s.blocked, module.NEED_RISE)
+        x = self.cnc.machine[0]
+        self.assertEqual(self.do(self.s.jog, 1), module.NEED_RISE)
+        self.assertEqual(self.cnc.machine[0], x)
+        self.assertIn('!', [way for _, way, _ in self.s.traffic])
+        self.do(self.s.free_rise)
+        self.assertEqual(self.s.blocked, '')
+        self.do(self.s.jog, 1)
+        self.assertAlmostEqual(self.cnc.machine[0]-x, 1, delta=.002)
+        self.zeros()
+        self.do(self.s.jog, 0, 0, .3-self.cnc.work[2])
+        self.assertEqual(self.s.blocked, module.NEED_LIFT)
+        self.do(self.s.free_rise)
+        self.assertEqual(self.s.blocked, '')
+        self.safe()
+
+    def test_any_step_length(self):
+        for step in (2, 3, 4, 2.5, .37, 25):
+            for way in (1, -1):
+                before = self.cnc.machine[0]
+                self.do(self.s.jog, way*step)
+                self.assertAlmostEqual(self.cnc.machine[0]-before, way*step, delta=.0011)
+        self.safe()
 
     def test_held_button_stops_when_released(self):
         x = self.cnc.machine[0]

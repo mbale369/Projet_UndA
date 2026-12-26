@@ -329,6 +329,7 @@ class Sender:
                 self.state = 'DONE' if work == self._job else 'READY'
             except Refused as refused:
                 self.notice, self.state = str(refused), 'READY'
+                self.traffic.append((self._now, '!', str(refused)))
             except Stop:
                 yield from self._halt()
                 self.state = 'STOPPED'

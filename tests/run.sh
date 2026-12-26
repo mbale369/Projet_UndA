@@ -39,6 +39,7 @@ if [ "$#" = 2 ]; then
     start simulation screen 235 tests/ui_simulation.py "$v3"
     start lecture screen 236 tests/ui_machine.py
     start accueil screen 237 tests/ui_home.py "$v3"
+    start archives screen 239 tests/ui_archive.py "$v3"
     start fichiers screen 238 tests/ui_files.py "$v3"
     start poste screen 232 tests/ui_desk.py "$v3"; start operations screen 233 tests/ui_works.py "$v3"; start themes env GDK_BACKEND=x11 /usr/bin/python3 -B tests/ui_theme.py
   else echo "NON LANCÉ  interface : xvfb-run requis"; fi

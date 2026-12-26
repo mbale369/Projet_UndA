@@ -12,7 +12,7 @@ PORT = re.compile(r'/dev/tty(?:USB|ACM)[0-9]{1,4}')
 
 
 # The control desk has its own file. It starts from the choices made in the classic version.
-DESK = dict(step='1.0', spindle=180, keyboard=False, kit='', board='', face='a', machine={},
+DESK = dict(step='1.0', other=2.0, spindle=180, keyboard=False, kit='', board='', face='a', machine={},
             files=[], recent=[], folder='')
 desk = False
 # Settings of the controller which may differ from the workshop after a clear agreement.
@@ -23,7 +23,8 @@ ADOPTED = {'20', '21', '22', '100', '101', '102', '110', '111', '112', '120', '1
 def validate_desk(data):
     values = {k: data.get(k, v) for k, v in DESK.items()}
     machine = values['machine']
-    if (values['step'] not in ('0.01', '0.1', '1.0', '10.0', 'hold')
+    if (values['step'] not in ('0.01', '0.1', '1.0', '10.0', 'other', 'hold')
+        or type(values['other']) not in (int, float) or not .01 <= values['other'] <= 50
         or type(values['spindle']) is not int or not 1 <= values['spindle'] <= 1000
         or type(values['keyboard']) is not bool or values['face'] not in ('a', 'b')
         or not isinstance(values['kit'], str) or not re.fullmatch('([a-f0-9]{64})?', values['kit'])

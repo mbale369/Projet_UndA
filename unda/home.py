@@ -13,8 +13,10 @@ gi.require_version('Gtk', '3.0')
 from gi.repository import Gdk, Gio, GLib, Gtk, Pango
 from . import __version__, bridge, core, driver, files, grbl, ports, power, preferences as prefs, settings, style
 from .app import ICON, App, board_name, button, label, reveal
-from .desk import Desk
+from .desk import BLANK, COPPER, WORKS, Desk
+from .gcode import Program
 from .i18n import tr
+from .plates import Plates
 from .relief import Relief
 from .remote import Remote
 from .simulator import STATES, steps, words
@@ -79,7 +81,7 @@ class Setup(settings.Preferences):
         self.field('Version', about)
 
         self.page('Commandes')
-        self.step = self.choices('Pas au démarrage', [('0.01', '0,01'), ('0.1', '0,1'), ('1.0', '1'), ('10.0', '10 mm')],
+        self.step = self.choices('Pas au démarrage', [('0.01', '0,01'), ('0.1', '0,1'), ('1.0', '1'), ('10.0', '10 mm'), ('other', tr('Autre'))],
                                  'Longueur d’un déplacement quand UndA s’ouvre.')
         self.power = Gtk.SpinButton.new_with_range(1, 1000, 10)
         self.field('Consigne de broche S', self.power, 'Pour le bouton Démarrer. Les parcours gardent la consigne écrite dans leur fichier.')
@@ -154,6 +156,7 @@ class Home(Desk):
 
     def __init__(self, paths=()):
         self.built, self.agreed = False, set()
+        self.plates = Plates(FOLDER)
         self.boards, self.title_of_kit, self.importing = {}, '', False
         self.practice = None
         self.kept = None                # Latest height map written on the disk.
@@ -164,6 +167,8 @@ class Home(Desk):
         self.built = True
         self.set_title('UndA')
         self.set_icon_from_file(str(ICON))
+        self.other.set_value(prefs.current['other'])
+        self.other.connect('value-changed', self.keep_step)
         self.size.set_active_id(prefs.current['step'])
         self.power.set_value(prefs.current['spindle'])
         self.keyboard.set_active(prefs.current['keyboard'])
@@ -219,6 +224,9 @@ class Home(Desk):
                 item.connect('activate', lambda _, b=board, f=face: self.pick(b, f))
                 self.kit_menu.append(item)
         if self.boards:
+            item = Gtk.MenuItem(label=tr('Nouvelle plaque : même carte, tout à refaire'))
+            item.connect('activate', lambda *_: self.new_plate())
+            self.kit_menu.append(item)
             self.kit_menu.append(Gtk.SeparatorMenuItem())
         for text, folder in (('Ouvrir un fichier ou un ZIP…  (Ctrl+O)', False), ('Ouvrir un dossier…', True)):
             item = Gtk.MenuItem(label=tr(text))
@@ -386,7 +394,7 @@ class Home(Desk):
         self.board, self.face = board, face
         self.faces = {k: v[1] for k, v in self.boards[board].items()}
         self.paths = steps(core.DATA/'kits'/self.pin, board)
-        self.finished, self.tool_used = {}, False
+        self.finished, self.tool_used = self.restored(), False
         self.new_map()
         if self.cnc_do.position:
             self.cnc_do.forget('XYZ')
@@ -394,6 +402,82 @@ class Home(Desk):
         self.load()
         self.say(self.title_of_kit)
         self.remember()
+
+    def keep_step(self, *_):
+        try:
+            prefs.persist({**prefs.current, 'other': round(self.other.get_value(), 2)})
+        except (OSError, ValueError):
+            pass
+
+    # Plates and archives.
+    def confirm(self, title, text, yes):
+        return self.question(title, text, yes)[0]
+
+    def info(self, work):
+        plate = self.plates.plate(self.pin, self.board)['number'] if self.board else 1
+        return dict(board=board_name(self.board) if self.board else self.title_of_kit, plate=plate, face=self.face if self.board else '',
+                    work=WORKS[work][0] if work in WORKS else work, pin=self.pin)
+
+    def restored(self):
+        """Finished work of the plate still on the machine, after UndA was closed."""
+        found = {}
+        for name, record in self.plates.plate(self.pin, self.board)['done'].items():
+            number, _, key = name.partition('/')
+            if number not in WORKS or key != 'corrected' and not (key.isdigit() and int(key) < len(self.paths)):
+                continue
+            try:
+                program = Program.load(record['file'] if key == 'corrected' else self.paths[int(key)])
+                found[number, key] = program, len(program.lines), True
+            except (OSError, ValueError, KeyError):
+                found[number, key] = Program(BLANK), 0, True
+        return found
+
+    def keep_work(self, complete):
+        """End of a file: written in the history, then archived so that it cannot be started again by mistake."""
+        path, key, cut = self.selected(), self.choice.get_active_id(), self.drawn
+        number = self.work_of(path)
+        copper = path is not None and path == self.corrected
+        super().keep_work(complete)
+        if not cut or path is None or not (number or self.items):
+            return
+        result = 'terminé' if complete else 'arrêté'
+        work = number or self.items[int(key)].title
+        try:
+            self.plates.write(path.name, result, self.info(work))
+            if copper and complete:
+                target = self.plates.close(result)
+                self.plates.finish(self.pin, self.board, number+'/corrected', target/'gravure-corrigee.gcode' if target else '')
+            elif complete:
+                self.plates.keep(path, self.info(work), result)
+                if number:
+                    self.plates.finish(self.pin, self.board, f'{number}/{key}')
+        except (OSError, ValueError):
+            self.say(tr('Archivage impossible : contrôler l’espace disque. Noter cette opération comme faite.'), 'bad')
+            return
+        if complete:
+            if copper:
+                self.corrected = self.depth_view = None
+                following = self.following_work()
+                files = self.files(following) if following and following not in COPPER else []
+                self.fill(files[0] if files else '0')
+            self.say(tr('Terminé et archivé : {}').format(tr(WORKS[number][0]) if number else work), 'ok')
+
+    def new_plate(self):
+        if self.cnc_do.busy or not self.board or not self.question(
+                tr('Commencer une nouvelle plaque ?'),
+                tr('Toutes les étapes de {} repassent à faire et les zéros sont à refaire. Les fichiers déjà gravés restent dans les archives.').format(board_name(self.board)),
+                tr('Nouvelle plaque'))[0]:
+            return
+        try:
+            self.plates.new(self.pin, self.board)
+        except (OSError, ValueError):
+            self.say(tr('Enregistrement impossible'), 'bad')
+            return
+        self.pick(self.board, 'a' if 'a' in self.boards[self.board] else next(iter(self.boards[self.board])), True)
+        self.say(tr('Plaque n° {} : tout est à faire').format(self.plates.plate(self.pin, self.board)['number']), 'ok')
+
+    def all_done(self):
+        return tr('Cette plaque est finie et archivée.'), tr('Nouvelle plaque'), self.new_plate
 
     def new_map(self):
         self.settings = self.faces.get(self.face)
@@ -553,7 +637,8 @@ class Home(Desk):
         super().poll_correction()
         if self.corrected and self.corrected != before:
             try:
-                core.atomic(self.stamp('releves', '-corrige.gcode'), self.corrected.read_bytes())
+                scan = self.cnc_do.scan
+                self.plates.open(self.corrected.read_bytes(), dict(points=[[*n, z] for n, z in scan['points'].items()]), self.info(self.work_of(self.corrected)))
             except (OSError, ValueError):
                 self.say(tr('Copie du fichier corrigé impossible : contrôler l’espace disque.'), 'warn')
 
@@ -612,6 +697,8 @@ class Home(Desk):
         self.gear.set_sensitive(idle)
         self.link_button.set_label(tr('Connecter la CNC') if s.process is None else tr('Déconnecter'))
         self.link_button.set_sensitive(not s.busy and not self.importing)
+        if self.board and not off and s.state in ('READY', 'DONE', 'STOPPED'):
+            self.link_note.set_tooltip_text(tr('Plaque n° {}').format(self.plates.plate(self.pin, self.board)['number']))
         if off:
             note = tr('Aucun port ouvert. Rien ne peut bouger.')
         elif s.state == 'FAULT':

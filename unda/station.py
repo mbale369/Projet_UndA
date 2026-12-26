@@ -81,6 +81,24 @@ class Station(Sender):
         if self.zeroed['Z'] and (target[2] > TOP and rise > 0 or target[2] < LOW and rise < 0):
             raise Refused('Hauteur Z hors limites')
 
+    @property
+    def blocked(self):
+        """Why X and Y would be refused now, '' when they are free. Shown beside the arrows."""
+        if self.busy or self.position is None or self.status is None or self.state in ('FAULT', 'CONNECTING'):
+            return ''
+        try:
+            self._allowed((self.position[0]+(1 if self.position[0] < 0 else -1), *self.position[1:]))
+        except Refused as refused:
+            return str(refused)
+        return ''
+
+    def free_rise(self):
+        """Shortest rise that gives X and Y back."""
+        rise = 1.0
+        if self.position is not None and self.zeroed['Z']:
+            rise = max(rise, round(LIFT-self.position[2]+.01, 3))
+        self.jog(0, 0, rise)
+
     def _ask(self, name, work):
         if self.state not in ('READY', 'DONE', 'STOPPED'):
             raise ValueError('CNC occupée')
@@ -106,8 +124,9 @@ class Station(Sender):
     def jog(self, dx=0.0, dy=0.0, dz=0.0):
         """One click, one step. Quick clicks are kept, five at most."""
         if self.state in ('STARTING', 'TASK') and self.task == 'JOG':
-            if len(self._clicks) < QUEUE:
-                self._clicks.append((dx, dy, dz))
+            if len(self._clicks) >= QUEUE:
+                raise ValueError('Cinq déplacements attendent déjà : ce clic n’est pas compté')
+            self._clicks.append((dx, dy, dz))
             return
         self._clicks = [(dx, dy, dz)]
         self._ask('JOG', self._jog)

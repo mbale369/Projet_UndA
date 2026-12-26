@@ -182,3 +182,10 @@ confirme la connexion. Les règles ci-dessus restent entières pour l'agent et l
 - unda/files.py : dossiers, ZIP et liste à l'écran. Un kit connu qui échoue à ses contrôles reste refusé, jamais ouvert en fichiers.
 - Fichiers sans kit : usinés tels quels, dimensions confirmées une fois avant la vraie machine (`Home.start`).
 - Fenêtre : au plus 960 × 530 au minimum, ARRÊTER, Pause et étape suivante hors de tout défilement. Tests : tests/ui_files.py.
+
+## UndA 2.2.0 — archives, plaques et pas personnalisé, 26 décembre 2026
+
+- unda/plates.py : plaque en cours, archives et `historique.csv` sous `poste/`. Ne jamais écraser ni supprimer une archive.
+- `Station.blocked` : raison du refus de X et Y, affichée près des flèches. Tout refus doit être visible et journalisé (`!`).
+- `Desk.in_order` : question avant un fichier déjà usiné ou hors de l'étape attendue. Formule FIKA inchangée.
+- Tests : tests/test_plates.py et tests/ui_archive.py.

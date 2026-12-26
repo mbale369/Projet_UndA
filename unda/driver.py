@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SHOW = .05             # Seconds between snapshots.
 HOLD_BEAT, CUT_BEAT = .4, 10.0     # Silence of the window: end of a held move, pause of a cut.
 LEAVE = 60.0           # Longest time to park once the window is gone.
-ORDERS = {'jog', 'hold', 'release', 'zero', 'forget', 'go_home', 'lift', 'spindle', 'feed', 'probe_zero', 'autolevel',
+ORDERS = {'jog', 'free_rise', 'hold', 'release', 'zero', 'forget', 'go_home', 'lift', 'spindle', 'feed', 'probe_zero', 'autolevel',
           'check', 'outline', 'command', 'unlock', 'pause', 'play', 'stop', 'start'}
 
 
@@ -110,6 +110,7 @@ class Driver:
                 getattr(s, name)(*args)
         except ValueError as refused:
             self.refusal = str(refused)
+            s.traffic.append((self.clock(), '!', self.refusal))
 
     def picture(self):
         s = self.station
@@ -117,7 +118,7 @@ class Driver:
         s.traffic.fresh.clear()
         shown = dict(n=self.order, state=s.state, task=s.task, notice=s.notice, message=s.message, position=s.position,
                      contact=s.contact, contacts=s.contacts, clip_seen=s.clip_seen, spinning=s.spinning, zeroed=s.zeroed,
-                     confirmed=s.confirmed, index=s.track.index, factor=s.factor, version=s._version, raised=s.raised, lines=lines)
+                     blocked=s.blocked, confirmed=s.confirmed, index=s.track.index, factor=s.factor, version=s._version, raised=s.raised, lines=lines)
         if self.refusal:
             shown['refused'], self.refusal = self.refusal, ''
         if s.fault:
