@@ -3,11 +3,12 @@ import os,sys,threading,math,subprocess,shutil
 from pathlib import Path
 from . import core, bridge, session, power, workflow, control
 from .probe_map import ProbeMap
+from . import style  # Before GTK: it reads and removes GTK_THEME.
 import gi
 gi.require_version('Gtk','3.0')
 gi.require_version('Gdk','3.0')
 from gi.repository import Gtk,Gdk,GLib,Gio,GObject,GdkPixbuf
-from . import preferences as prefs, settings, ports, style
+from . import preferences as prefs, settings, ports
 from .i18n import tr
 
 ICON=core.ROOT/'unda/icon.svg'
@@ -77,6 +78,19 @@ class Segments(Gtk.Box):
         for child,text in zip(self.get_children(),texts):child.set_label(text)
 
 
+def notice(text):
+    """Message shown when the main window cannot open, in the UndA theme."""
+    gtk,provider=Gtk.Settings.get_default(),Gtk.CssProvider()
+    pc=style.PcTheme(gtk)
+    light=style.light(pc,style.desktop())
+    pc.apply(light)
+    provider.load_from_data(style.css(light))
+    Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(),provider,800)
+    dialog=Gtk.MessageDialog(text=text,buttons=Gtk.ButtonsType.OK)
+    dialog.run()
+    dialog.destroy()
+
+
 def tone(widget,name):
     context=widget.get_style_context()
     for other in ('ok','warn','bad'):context.remove_class(other)
@@ -102,10 +116,13 @@ class App(Gtk.Window):
         self.provider=provider=Gtk.CssProvider()
         self.gtk=Gtk.Settings.get_default()
         self.desktop=style.desktop()
+        self.pc=style.PcTheme(self.gtk)
         self.appearance()
-        self.gtk.connect('notify::gtk-theme-name',self.appearance)
-        self.gtk.connect('notify::gtk-application-prefer-dark-theme',self.appearance)
-        if self.desktop:self.desktop.connect('changed::color-scheme',self.appearance)
+        if self.desktop:self.desktop.connect('changed',self.pc_changed)
+        # LXQt has no such notice: look again when the operator comes back to UndA.
+        # It takes 0.1 s, so never on a desktop which gives the notice.
+        if not self.desktop or 'lxqt' in os.environ.get('XDG_CURRENT_DESKTOP','').lower():
+            self.connect('focus-in-event',self.pc_changed)
         Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(),provider,800)
         self.busy=False
         self.pin=None
@@ -170,7 +187,7 @@ class App(Gtk.Window):
         more=Gtk.MenuButton()
         self.word(more.set_label,'Plus')
         menu=Gtk.Menu()
-        for key,action in (('Préparer les pauses à 10 mm',self.prepare_checkpoints),('Guide',self.guide)):
+        for key,action in (('Lire la vraie CNC',self.open_machine),('Poste CNC virtuel',self.open_desk),('Simuler un parcours',self.simulate),('Préparer les pauses à 10 mm',self.prepare_checkpoints),('Guide',self.guide)):
             item=Gtk.MenuItem(label='')
             self.word(item.set_label,key)
             item.connect('activate',lambda _,run=action:run())
@@ -323,6 +340,23 @@ class App(Gtk.Window):
 
     def reopen(self):
         if self.last:self.import_file(core.DATA/'kits'/self.last['pin']/'source.zip',self.last)
+
+    def simulate(self):
+        from . import checkpoints, simulator
+        folder=core.DATA/'kits'/self.pin if self.pin else None
+        copper=self.folder and checkpoints.corrected(self.folder)
+        self.simulation=simulator.Simulator(self,simulator.steps(folder,self.board.get_active_id(),copper))
+
+    def open_desk(self):
+        from . import desk
+        board,face=self.board.get_active_id(),self.face.get_active_id() or 'a'
+        faces=self.boards[board] if self.pin and board in (self.boards or {}) else {}
+        self.station=desk.Desk(self,self.pin,board,face,{k:v[1] for k,v in faces.items()})
+
+    def open_machine(self):
+        from . import machine
+        if getattr(self,'machine',None):self.machine.destroy()
+        self.machine=machine.Machine(self)
 
     def prepare_checkpoints(self):
         from . import checkpoints
@@ -586,8 +620,15 @@ class App(Gtk.Window):
                 self.say(tr('Échec de sauvegarde'),'bad')
         dialog.destroy()
 
+    def pc_changed(self,*_):
+        if prefs.current['theme']=='system':
+            self.pc.read()
+            self.appearance()
+        return False
+
     def appearance(self,*_):
-        light=style.light(self.gtk,self.desktop)
+        light=style.light(self.pc,self.desktop)
+        self.pc.apply(light)
         self.tokens=style.tokens(light)
         self.provider.load_from_data(style.css(light))
         if self.canvas:self.draw()

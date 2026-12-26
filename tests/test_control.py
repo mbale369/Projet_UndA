@@ -87,6 +87,10 @@ class TestTransport(unittest.TestCase):
                         if reply.startswith('RUN'):
                             self.assertTrue(self.link.request('PAUSE',reply))
                         if reply.startswith('HELD'):
+                            # Written by another thread: Play waits for it, so does this test.
+                            for i in range(3000):
+                                if (folder/'ugs-HELD.json').exists():break
+                                time.sleep(.001)
                             saved=core.read(folder/'ugs-HELD.json')
                             self.assertFalse(saved['restart_from_disk'])
                             self.assertTrue(saved['pause']['power']['ac'])

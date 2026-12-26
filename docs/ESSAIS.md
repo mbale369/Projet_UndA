@@ -1,3 +1,55 @@
+# UndA 1.8.0 — 26 décembre 2026, étape 2 (lecture de la vraie CNC) et animations
+
+**Aucun essai sur la vraie CNC : aucun adaptateur USB n'était branché.** La lecture est testée sur un faux port série
+relié à la CNC virtuelle.
+
+- Lecture : tous les octets écrits par le lecteur sont contrôlés. Seules les questions `?`, `$I`, `$$`, `$#` et `$G` sortent.
+  Cas joués : redémarrage à l'ouverture ou pendant la lecture, carte qui ne redémarre pas, machine en mouvement (seul `?` est
+  envoyé), alarme (jamais déverrouillée), silence, port qui n'est pas un port USB, fermeture de la fenêtre.
+- L'ouverture du port peut redémarrer la carte et faire perdre sa position. Le lecteur le détecte s'il reçoit l'accueil de
+  GRBL, il ne peut pas l'empêcher.
+- Palpage : relief tiré des hauteurs mesurées, très agrandi, facteur écrit sur l'image. Profondeur demandée = surface
+  mesurée − Z du fichier corrigé. Ce sont des illustrations 2.5D, pas une simulation de coupe.
+- Opérations : trous de retournement, gravures, perçages et découpe gardent chacun leur couleur et un signe ✓ (`tests/ui_works.py`).
+  Dans cet essai, les deux gravures sont déclarées finies ; `tests/ui_desk.py` en lance une vraie sur la CNC virtuelle.
+- Origine : après le zéro Z, un relevé, un contrôle ou un parcours, une fenêtre propose X0 Y0 Z10, ou de fixer X et Y s'ils manquent.
+- Limites : ces nouveautés sont dans le poste virtuel seulement. L'historique des opérations s'efface à la fermeture du poste.
+  La découpe ne suit pas encore le relevé.
+
+# UndA 1.8.0 — 26 décembre 2026, poste CNC virtuel et thèmes
+
+Menu « Plus », « Poste CNC virtuel » : axes, broche, zéro, palpage, relevé, parcours, console et pannes, sur la CNC virtuelle seulement. Aucun port ouvert.
+
+| Fonction | UGS 2.1.27 | Poste UndA |
+|---|---|---|
+| Descente à la main | continue après un contact | s'arrête au contact |
+| Déplacement X/Y | permis à toute hauteur | refusé sous 1 mm, ou après une descente si Z est inconnu |
+| Zéro Z | deux contacts, second retenu | deux contacts concordants à 0,02 mm, sinon zéro inchangé |
+| Relevé | un contact par point, abandonné en cas d'erreur | points douteux remesurés, premier point recontrôlé à la fin, reprise après arrêt |
+| Fraise changée | rien | zéro Z oublié, relevé contrôlé sur trois points |
+| Broche | bouton direct | refusée si la pince touche, sous 1 mm, ou sans confirmation |
+| Console | commande libre | lecture, G0, G1, M3 S, M5, avec les mêmes règles que les boutons |
+
+Essais : 150 suites de 60 actions au hasard, arrêt pendant chaque action, pannes pendant le palpage. Aucun déplacement dans le cuivre broche arrêtée, aucune position perdue par UndA. Chaîne complète sur une plaque virtuelle bombée de 0,30 mm : relevé de 110 points, correction FIKA, puis profondeur réelle du parcours de 0,251 à 0,417 mm pour le lot 13 (plafond 0,41) et de 0,081 à 0,144 mm pour le kit R4 (plafond 0,14). L'écart de 0,007 mm au plus vient de la surface entre deux points mesurés.
+
+Thèmes : sept fenêtres identiques au pixel près sous cinq thèmes de PC, en clair et en sombre. Défaut corrigé : dans le choix d'un fichier, la colonne de gauche gardait les couleurs du PC et devenait illisible.
+
+Limites : simulation seule. Parasites de la sonde, pas perdus, effort et délais USB non simulés. UndA ne voit pas une pince branchée qui ne touche rien : la confirmation reste humaine. Le contour 09 n'est pas encore corrigé par le relevé dans ce poste. Le moteur tourne encore dans la fenêtre.
+
+Contrôles : `tests/test_station.py`, `tests/ui_desk.py`, `tests/ui_theme.py`.
+
+# UndA 1.8.0 — 26 décembre 2026, étape 1 d’UndA autonome
+
+CNC virtuelle (règles de GRBL 1.1), moteur d’envoi et vue animée du parcours. Menu « Plus », « Simuler un parcours ». Aucun port ouvert : le moteur ne contient aucun code de port et ne reçoit que la CNC virtuelle.
+
+- Lecture : 472 parcours des kits FIKA acceptés. G20, G91, G92, G10, sonde, hors limites et fichier coupé refusés.
+- Rejeu du fichier corrigé de face B (22 724 lignes, 131 min simulées) avec 25 pauses, et des étapes 00, 01, 06, 07 et 09 du lot 13 V3 avec 1 à 6 pauses selon leur durée : tous terminés, retour au même point. Fraise à Z10 et broche arrêtée 8 à 9 s en moyenne après le clic, 11 s au pire.
+- Pannes simulées : câble, silence, courant coupé, redémarrage, alarme, ligne abîmée, réponse perdue, réglages différents. Plus rien n’est envoyé ensuite. Pour une ligne abîmée ou une réponse perdue, la fraise est d’abord levée.
+
+Limites : pas perdus, efforts de coupe, parasites et palpage non simulés. Temps de réponse USB non simulé. Câble coupé, le PC ne peut plus arrêter la broche : arrêt d’urgence nécessaire. Le moteur tourne encore dans la fenêtre ; le séparer avant tout port réel. Aucun essai sur la CNC.
+
+Contrôles : `tests/test_virtual_cnc.py`, `tests/test_sender.py`, `tests/test_toolpath.py`, `tests/ui_simulation.py`.
+
 # UndA 1.7.1 — 25 décembre 2026, découpe des plaques de 2 mm
 
 Reconnaît le lot 13 dont l'étape 09 descend à 2,0 mm : contour en huit passes de 0,25 mm (avant 2,3 mm), ponts à 1,5 puis 2,0 mm (avant 1,5 mm). Trajets XY, avances, cuivre et perçages identiques. L'ancien lot 13 reste reconnu avec son contour à 2,3 mm. Le contour corrigé par le palpage de la face B est vérifié contre la profondeur déclarée par le kit.

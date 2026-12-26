@@ -1,0 +1,819 @@
+"""Control desk window: axes, zero, spindle, probe, map, program and console.
+
+Every order goes to station.py, which checks it. This window only ever drives the
+virtual CNC: there is no port code here.
+"""
+import math
+import tempfile
+import time
+import gi
+gi.require_version('Gtk', '3.0')
+from gi.repository import Gdk, GLib, Gtk
+from . import core, rehearsal
+from .gcode import Program
+from .i18n import tr
+from .relief import Relief
+from .sender import FAULTS, simulate
+from .simulator import PERIOD, SPEEDS, STATES, Simulator, pixbuf, steps, words
+from .station import CHECK, SIZES, Station, grid
+from .toolpath import HEIGHT, WIDTH, Scene
+from .virtual_cnc import VirtualCNC
+
+BLANK = 'G21\nG90\nG54\nG1 Z10 F100\nG0 X0 Y0\nG0 X100 Y-80\nM2'
+HOLD = 'hold'
+TASKS = {'JOG': 'Déplacement', 'ZERO': 'Zéro', 'HOME': 'Retour au zéro', 'LIFT': 'Montée à Z10', 'SPINDLE': 'Broche',
+         'PROBE_Z': 'Palpage du zéro Z', 'SCAN': 'Palpage de la plaque', 'CHECK': 'Contrôle de trois points',
+         'OUTLINE': 'Tour de la carte à Z10', 'CONSOLE': 'Commande'}
+KEYS = {'Left': (-1, 0, 0), 'Right': (1, 0, 0), 'Up': (0, 1, 0), 'Down': (0, -1, 0), 'Page_Up': (0, 0, 1), 'Page_Down': (0, 0, -1)}
+# Order of the workshop. File folder number: name, colour on the board, face where it is done.
+WORKS = {'01': ('Trous de retournement', 'flip', 'a'), '02': ('Gravure A', 'ok', 'a'), '04': ('Gravure B', 'ok', 'b'),
+         '06': ('Perçages 1 mm', 'drill', 'b'), '07': ('Perçages 3 mm', 'drill', 'b'), '09': ('Découpe', 'strong', 'b')}
+COPPER = {'02': 'a', '04': 'b'}
+PULSE, REVEAL = .6, .9     # Seconds.
+GESTURES = (('false', 'Faux contact sur un point'), ('dirt', 'Saleté sur un point'), ('shift', 'Plaque déplacée'),
+            ('unplug', 'Débrancher le câble USB'), ('reboot', 'Redémarrer la CNC'))
+
+
+def bent(x, y):
+    """Board raised in the middle, away from the clamps."""
+    u, v = min(max(x, 0), 110)/110, min(max(-y, 0), 95)/95
+    return .3*math.sin(math.pi*u)*math.sin(math.pi*v)
+
+
+class Desk(Gtk.Window):
+    def __init__(self, app, pin=None, board=None, face='a', faces=None):
+        from .app import Segments, box, button, label, tone
+        super().__init__(title=tr('Poste CNC')+' · UndA', transient_for=app)
+        self.app, self.tone = app, tone
+        self.pin, self.board, self.face, self.faces = pin, board, face, faces or {}
+        self.settings = self.faces.get(face)
+        self.prompt = None
+        self.folder = tempfile.TemporaryDirectory(prefix='unda-poste-')
+        self.corrected = self.work = None
+        self.closed = False
+        self.said, self.tint, self.shown_line, self.pressed = '', '', None, set()
+        folder = core.DATA/'kits'/pin if pin else None
+        self.paths = steps(folder, board) if folder else []
+        self.program = Program(BLANK)
+        area = self.get_screen().get_display().get_monitor_at_point(0, 0).get_workarea()
+        self.scale = max(.5, min((area.width-520)/WIDTH, (area.height-400)/HEIGHT, .76))
+
+        outer = box(gap=10)
+        outer.set_border_width(12)
+        self.add(outer)
+        top = box(True)
+        self.state = label('', 'title')
+        self.state.set_max_width_chars(60)
+        top.pack_start(self.state, True, True, 0)
+        self.speed = Segments()
+        for key, text in SPEEDS:
+            self.speed.append(key, text)
+        self.speed.set_active_id('1')
+        self.speed.get_accessible().set_name(tr('Vitesse de la simulation'))
+        self.speed.set_tooltip_text(tr('Vitesse de la simulation'))
+        self.halt = button(tr('ARRÊTER')+'  ('+tr('Échap')+')', self.stop, 'stop')
+        top.add(self.speed)
+        top.add(self.halt)
+        outer.add(top)
+        note = label(tr('CNC virtuelle : aucun port ouvert, aucune machine commandée.'), 'warning')
+        note.set_max_width_chars(120)
+        outer.add(note)
+
+        columns = box(True, 16)
+        outer.add(columns)
+        left, right = box(gap=8), box(gap=10)
+        columns.pack_start(left, True, True, 0)
+        columns.add(right)
+        self.image = Gtk.Image()
+        self.image.set_size_request(int(WIDTH*self.scale), int(HEIGHT*self.scale))
+        left.add(self.image)
+        self.works = label()
+        self.works.set_max_width_chars(95)
+        left.add(self.works)
+
+        readout = box(True, 10)
+        readout.set_homogeneous(True)
+        self.figures, self.marks = [], []
+        for name in 'XYZ':
+            cell = box(gap=2)
+            figure, mark = label('', 'figure'), label()
+            cell.add(figure)
+            cell.add(mark)
+            readout.add(cell)
+            self.figures.append(figure)
+            self.marks.append(mark)
+        left.add(readout)
+        self.detail = label()
+        self.detail.set_max_width_chars(90)
+        left.add(self.detail)
+
+        card = box(gap=6)
+        card.get_style_context().add_class('card')
+        self.advice = label('', 'step')
+        self.advice.set_max_width_chars(80)
+        card.add(self.advice)
+        row = box(True)
+        self.next = button('', self.go, 'action')
+        row.pack_start(self.next, True, True, 0)
+        self.pause = button(tr('Pause'), self.toggle)
+        row.add(self.pause)
+        card.add(row)
+        self.gauge = Gtk.ProgressBar()
+        card.add(self.gauge)
+        left.add(card)
+
+        self._axes(right, Segments, box, button, label)
+        self._tabs(right, box, button, label)
+        self.connect('key-press-event', self.key)
+        self.connect('key-release-event', self.key_up)
+        self.connect('focus-out-event', self.let_go)
+        self.timer = GLib.timeout_add(PERIOD, self.frame)
+        self.connect('destroy', self.close_all)
+        self.restart()
+        self.show_all()
+
+    # Building.
+    def _axes(self, parent, Segments, box, button, label):
+        self.size = Segments()
+        for size in SIZES:
+            self.size.append(str(size), f'{size:g}'.replace('.', ',')+(' mm' if size == 10 else ''))
+        self.size.append(HOLD, tr('Maintenir'))
+        self.size.set_active_id('1.0')
+        self.size.get_accessible().set_name(tr('Pas du déplacement'))
+        self.size.set_tooltip_text(tr('Pas du déplacement. Maintenir : la fraise avance tant que le bouton est enfoncé.'))
+        parent.add(self.size)
+        pad = Gtk.Grid(row_spacing=6, column_spacing=6, halign=Gtk.Align.CENTER)
+        self.pad = {}
+        for text, name, column, line, way in (('▲\nY+', 'Y plus', 1, 0, (0, 1, 0)), ('◀ X−', 'X moins', 0, 1, (-1, 0, 0)),
+                                              ('X+ ▶', 'X plus', 2, 1, (1, 0, 0)), ('Y−\n▼', 'Y moins', 1, 2, (0, -1, 0)),
+                                              ('▲\nZ+', 'Z plus', 4, 0, (0, 0, 1)), ('Z−\n▼', 'Z moins', 4, 2, (0, 0, -1))):
+            b = Gtk.Button(label=text)
+            b.set_name('axis')
+            b.get_child().set_justify(Gtk.Justification.CENTER)
+            b.get_accessible().set_name(name)
+            b.connect('clicked', lambda _, w=way: self.step(w))
+            b.connect('button-press-event', lambda _, e, w=way: self.press(w))
+            b.connect('button-release-event', lambda *_: self.let_go())
+            b.connect('leave-notify-event', lambda *_: self.let_go())
+            pad.attach(b, column, line, 1, 1)
+            self.pad[way] = b
+        home = button(tr('Aller\nau zéro'), lambda: self.ask(self.cnc_do.go_home), 'axis')
+        home.get_child().set_justify(Gtk.Justification.CENTER)
+        home.set_tooltip_text(tr('Monter à Z10, puis revenir au-dessus du zéro'))
+        lift = button('Z10', lambda: self.ask(self.cnc_do.lift), 'axis')
+        lift.set_tooltip_text(tr('Monter à Z10'))
+        pad.attach(home, 1, 1, 1, 1)
+        pad.attach(lift, 4, 1, 1, 1)
+        self.home, self.up = home, lift
+        parent.add(pad)
+        row = box(True)
+        self.keyboard = Gtk.CheckButton(label=tr('Flèches du clavier'))
+        self.keyboard.set_tooltip_text(tr('Flèches : X et Y. Page haut et Page bas : Z. Une pression, un pas.'))
+        row.add(self.keyboard)
+        parent.add(row)
+
+        card = box(gap=8)
+        card.get_style_context().add_class('card')
+        row = box(True)
+        self.spin_label = label('', 'step')
+        row.pack_start(self.spin_label, True, True, 0)
+        self.power = Gtk.SpinButton.new_with_range(1, 1000, 10)
+        self.power.set_value(180)
+        self.power.get_accessible().set_name(tr('Consigne de broche S'))
+        self.power.set_tooltip_text(tr('Consigne de broche S'))
+        row.add(self.power)
+        self.spin = button('', self.spindle, 'small')
+        row.add(self.spin)
+        card.add(row)
+        self.free = Gtk.CheckButton(label=tr('Pince retirée, fraise libre'))
+        self.free.connect('toggled', self.clip_moved)
+        card.add(self.free)
+        parent.add(card)
+
+    def _tabs(self, parent, box, button, label):
+        book = self.book = Gtk.Notebook()
+        def page(title):
+            content = box(gap=8)
+            content.set_border_width(8)
+            book.append_page(content, Gtk.Label(label=title))
+            return content
+        zero = page(tr('Zéro'))
+        row = box(True, 6)
+        self.zeros = []
+        for text, axes in (('X', 'X'), ('Y', 'Y'), ('X Y', 'XY'), ('Z', 'Z')):
+            b = button(tr('Zéro')+' '+text, lambda a=axes: self.ask(self.cnc_do.zero, a), 'small')
+            row.pack_start(b, True, True, 0)
+            self.zeros.append(b)
+        zero.add(row)
+        self.touch = button(tr('Toucher la plaque avec la pince'), self.touch_plate, 'small')
+        self.probe_z = button(tr('Palper le zéro Z'), lambda: self.ask(self.cnc_do.probe_zero), 'small')
+        self.changed = button(tr('Fraise changée'), self.tool_changed, 'small')
+        self.changed.set_tooltip_text(tr('Oublie le zéro Z. X, Y et le relevé sont gardés, puis contrôlés sur trois points.'))
+        for b in (self.touch, self.probe_z, self.changed):
+            zero.add(b)
+        probe = page(tr('Palpage'))
+        self.map_label = label()
+        self.map_label.set_max_width_chars(44)
+        probe.add(self.map_label)
+        self.scan_new = button(tr('Palper toute la plaque'), lambda: self.scan(False), 'small')
+        self.scan_on = button(tr('Reprendre le palpage'), lambda: self.scan(True), 'small')
+        self.scan_check = button(tr('Contrôler trois points'), lambda: self.ask(self.cnc_do.check), 'small')
+        self.turnover = button(tr('Plaque retournée'), self.flip, 'small')
+        self.turnover.set_tooltip_text(tr('Passe à l’autre face. Le zéro et le relevé sont à refaire, les trous de retournement restent visibles.'))
+        for b in (self.scan_new, self.scan_on, self.scan_check, self.turnover):
+            probe.add(b)
+        job = page(tr('Parcours'))
+        self.choice = Gtk.ComboBoxText()
+        self.choice.get_accessible().set_name(tr('Étape à simuler'))
+        # Long file names must not widen the window.
+        self.choice.get_cells()[0].set_property('ellipsize', 3)
+        self.choice.set_size_request(200, -1)
+        self.fill()
+        self.choice.connect('changed', lambda *_: self.load())
+        job.add(self.choice)
+        self.around = button(tr('Tour de la carte à Z10'), lambda: self.ask(self.cnc_do.outline, self.program), 'small')
+        job.add(self.around)
+        self.launch = button(tr('Lancer ce parcours'), self.start, 'small')
+        job.add(self.launch)
+        row = box(True, 6)
+        self.slow = button(tr('Ralentir'), lambda: self.cnc_do.feed(-1), 'small')
+        self.normal = button(tr('Vitesse normale'), lambda: self.cnc_do.feed(0), 'small')
+        self.rate = label()
+        for b in (self.slow, self.normal, self.rate):
+            row.add(b)
+        job.add(row)
+        talk = page(tr('Console'))
+        self.text = Gtk.TextView(editable=False, cursor_visible=False)
+        self.text.set_name('console')
+        self.scroll = Gtk.ScrolledWindow()
+        self.scroll.set_size_request(-1, 110)
+        self.scroll.add(self.text)
+        talk.pack_start(self.scroll, True, True, 0)
+        self.entry = Gtk.Entry(placeholder_text=tr('$$ ou G0 X10 Y-10'))
+        self.entry.get_accessible().set_name(tr('Commande'))
+        self.entry.connect('activate', lambda *_: self.type())
+        talk.add(self.entry)
+        trial = page(tr('Essais'))
+        trial.add(label(tr('Provoquer un problème sur la CNC virtuelle')))
+        grid = Gtk.Grid(row_spacing=6, column_spacing=6, column_homogeneous=True)
+        for n, (key, text) in enumerate(GESTURES):
+            grid.attach(button(tr(text), lambda k=key: self.gesture(k), 'small'), 0, n, 2, 1) if n == 4 else \
+                grid.attach(button(tr(text), lambda k=key: self.gesture(k), 'small'), n % 2, n//2, 1, 1)
+        trial.add(grid)
+        trial.add(button(tr('Recommencer à zéro'), self.restart, 'small'))
+        parent.pack_start(book, True, True, 0)
+
+    # Virtual CNC.
+    def restart(self):
+        self.cnc = VirtualCNC(start=(-4, 5, 12), copper=bent)
+        self.cnc.margin = .02
+        self.cnc_do = Station(self.cnc)
+        self.relief = Relief(grid(self.settings)) if self.settings else None
+        self.finished, self.tool_used, self.was = {}, False, ''
+        self.drawn_map = self.depth_view = self.layer = None
+        self.pulse, self.contacts, self.reveal = 1.0, 0, 0.0
+        self.close_prompt()
+        self.corrected, self.shown_line, self.turn, self.clock = None, None, 0.0, time.monotonic()
+        self.free.set_active(False)
+        self.say('')
+        self.fill()
+        self.load()
+
+    def gesture(self, kind):
+        c = self.cnc
+        if kind in ('unplug', 'reboot'):
+            getattr(c, kind)()
+            return
+        if kind == 'shift':
+            old = c.surface
+            c.surface = lambda x, y: old(x, y)+.0025*(x-c.offset[0])
+            self.say(tr('Plaque déplacée'), 'warn')
+            return
+        nodes = self.settings and [n for n in self.nodes() if n not in (self.cnc_do.scan or {}).get('points', {})]
+        if not nodes:
+            self.say(tr('Ouvrir un kit dans UndA pour palper une carte.'), 'warn')
+            return
+        bad, first = nodes[len(nodes)//2], []
+        def noise(x, y):
+            near = math.dist((x-c.offset[0], y-c.offset[1]), bad) < .1
+            if near and not first:
+                first.append(c.contacts)
+            return .15 if near and (kind == 'dirt' or c.contacts == first[0]) else 0
+        c.false_contact = noise
+        self.say(tr('Problème préparé : lancer le palpage'), 'warn')
+
+    def nodes(self):
+        return grid(self.settings)
+
+    def touch_plate(self):
+        """What the operator does by hand on the real machine."""
+        self.free.set_active(False)
+        self.cnc.clip = self.cnc.touching = True
+        GLib.timeout_add(700, self.untouch, self.cnc)
+
+    @staticmethod
+    def untouch(cnc):
+        cnc.touching = False
+        return False
+
+    def clip_moved(self, *_):
+        self.cnc.clip = not self.free.get_active()
+
+    # Orders.
+    def say(self, text, tint=''):
+        self.said, self.tint = text, tint
+
+    def ask(self, action, *args, **options):
+        """Send an order; a refusal is written, never a dialog."""
+        try:
+            action(*args, **options)
+            self.say('')
+        except ValueError as exc:
+            self.say(tr(str(exc)), 'warn')
+        self.show_state()
+
+    def stop(self):
+        self.cnc_do.stop()
+
+    def step(self, way):
+        if self.size.get_active_id() != HOLD:
+            size = float(self.size.get_active_id())
+            self.ask(self.cnc_do.jog, *(d*size for d in way))
+        elif way[2] < 0:
+            self.say(tr('Descente continue interdite : utiliser les pas'), 'warn')
+
+    def press(self, way):
+        if self.size.get_active_id() == HOLD and way[2] >= 0:
+            self.ask(self.cnc_do.hold, *way)
+        return False
+
+    def let_go(self, *_):
+        self.cnc_do.release()
+        return False
+
+    def key(self, _, event):
+        name = Gdk.keyval_name(event.keyval)
+        if name == 'Escape':
+            self.stop()
+            return True
+        way = KEYS.get((name or '').replace('KP_', ''))
+        if not way or not self.keyboard.get_active() or isinstance(self.get_focus(), (Gtk.Entry, Gtk.TextView)):
+            return False
+        if name not in self.pressed:    # Key repeat must not pile up moves.
+            self.pressed.add(name)
+            self.press(way)
+            self.step(way)
+        return True
+
+    def key_up(self, _, event):
+        self.pressed.discard(Gdk.keyval_name(event.keyval))
+        self.let_go()
+        return False
+
+    def spindle(self):
+        on = not self.cnc_do.spinning
+        self.ask(self.cnc_do.spindle, on, self.power.get_value(), self.free.get_active())
+
+    def tool_changed(self):
+        self.free.set_active(False)
+        self.tool_used = False
+        self.ask(self.cnc_do.forget, 'Z')
+
+    def flip(self):
+        """Other face: every origin is new, the finished work stays drawn."""
+        other = 'b' if self.face == 'a' else 'a'
+        if self.cnc_do.busy or other not in self.faces:
+            return
+        self.face, self.settings = other, self.faces[other]
+        self.relief = Relief(grid(self.settings))
+        self.corrected = self.depth_view = self.drawn_map = None
+        self.free.set_active(False)
+        self.tool_used = False
+        self.cnc_do.forget('XYZ')
+        self.fill()
+        self.load()
+        self.say(tr('Face B : refaire les zéros') if other == 'b' else tr('Face A : refaire les zéros'), 'warn')
+
+    # Finished work.
+    def work_of(self, path):
+        """Number of the operation of a file, '' when it does not cut."""
+        if path is None:
+            return ''
+        if path == self.corrected:
+            return next(n for n, face in COPPER.items() if face == self.face)
+        number = path.parent.name[:2]
+        return number if number in WORKS and 'SANS_BROCHE' not in path.name else ''
+
+    def files(self, number):
+        return ['corrected'] if number in COPPER else [str(i) for i, p in enumerate(self.paths) if self.work_of(p) == number]
+
+    def is_done(self, number):
+        return all(self.finished.get((number, key), (0, 0, False))[2] for key in self.files(number))
+
+    def following_work(self):
+        """First operation not finished, in the order of the workshop."""
+        return next((n for n in WORKS if self.files(n) and WORKS[n][2] in self.faces and not self.is_done(n)), None)
+
+    def keep_work(self, complete):
+        number = self.work_of(self.selected())
+        if number and self.drawn:
+            key = 'corrected' if number in COPPER else self.choice.get_active_id()
+            if complete or not self.finished.get((number, key), (0, 0, False))[2]:
+                self.finished[number, key] = self.program, self.drawn, complete
+                self.tool_used = True
+
+    def before(self):
+        """Work already on this face, except the program on screen. Turnover holes cross the board."""
+        here = self.work_of(self.selected()), 'corrected' if self.choice.get_active_id() == 'corrected' else self.choice.get_active_id()
+        return [(k, v) for k, v in self.finished.items() if k != here and (WORKS[k[0]][2] == self.face or k[0] == '01')]
+
+    # Origin.
+    def close_prompt(self):
+        window, self.prompt = self.prompt, None
+        if window:
+            window.destroy()
+
+    def origin(self):
+        """After a probe or a program: the small window that proposes the work origin."""
+        s = self.cnc_do
+        self.close_prompt()
+        if not s.zeroed['Z']:
+            return
+        if not (s.zeroed['X'] and s.zeroed['Y']):
+            self.propose(tr('Z est trouvé. Fixer aussi X et Y ici ?'),
+                         tr('La position actuelle deviendra X0 Y0. Le zéro Z reste sur le cuivre et la fraise attend à Z10.'),
+                         tr('Oui, X0 Y0 est ici'), tr('Non, je place la fraise'), lambda: self.ask(s.zero, 'XY'))
+        elif math.dist(s.position, (0, 0, 10)) > .01:
+            self.propose(tr('Aller à l’origine de travail X0 Y0 Z10 ?'),
+                         tr('La fraise monte d’abord à Z10, 10 mm au-dessus du cuivre, puis va à X0 Y0.'),
+                         tr('Aller à X0 Y0 Z10'), tr('Rester ici'), lambda: self.ask(s.go_home))
+
+    def propose(self, title, text, yes, no, action):
+        from .app import box, button, label
+        window = self.prompt = Gtk.Window(title=tr('Origine de travail')+' · UndA', transient_for=self, resizable=False,
+                                          type_hint=Gdk.WindowTypeHint.DIALOG, window_position=Gtk.WindowPosition.CENTER_ON_PARENT)
+        content = box(gap=12)
+        content.set_border_width(18)
+        content.add(label(title, 'title'))
+        content.add(label(text))
+        row = box(True)
+        row.set_halign(Gtk.Align.END)
+        def accept():
+            self.close_prompt()
+            action()
+        window.no, window.yes = button(no, self.close_prompt), button(yes, accept, 'action')
+        row.add(window.no)
+        row.add(window.yes)
+        content.add(row)
+        window.add(content)
+        window.connect('key-press-event', self.key)
+        window.connect('delete-event', lambda *_: self.close_prompt() or True)
+        window.show_all()
+        window.yes.grab_focus()
+
+    def scan(self, resume):
+        if not self.settings:
+            self.say(tr('Ouvrir un kit dans UndA pour palper une carte.'), 'warn')
+            return
+        self.free.set_active(False)
+        if not resume:
+            self.corrected = self.depth_view = None
+            self.fill()
+        self.ask(self.cnc_do.autolevel, self.settings, resume)
+
+    def type(self):
+        self.ask(self.cnc_do.command, self.entry.get_text(), self.free.get_active())
+        if not self.tint:
+            self.entry.set_text('')
+
+    def start(self):
+        mapped = self.choice.get_active_id() == 'corrected'
+        name = '' if mapped or not self.selected() else self.selected().parent.name
+        side = WORKS.get(name[:2], ('', '', self.face))[2]
+        if self.faces and side != self.face and not mapped:
+            self.say(tr('Cette opération se fait sur l’autre face : retourner la plaque'), 'warn')
+            return
+        if name.startswith(('02_', '04_')) and 'RAW' in self.selected().name:
+            self.say(tr('Fichier brut : palper, puis graver le fichier corrigé'), 'warn')
+            return
+        self.depth_view = None
+        self.ask(self.cnc_do.start, self.program, self.free.get_active(), mapped)
+
+    def toggle(self):
+        state = self.cnc_do.state
+        self.cnc_do.pause() if state == 'RUN' else self.cnc_do.play()
+
+    def correct(self):
+        """FIKA formula on the simulated map, in a temporary folder."""
+        if self.work:
+            return
+        folder = tempfile.mkdtemp(dir=self.folder.name)
+        self.work = rehearsal.correct(self.pin, self.board, self.face, self.cnc_do.scan['points'], folder), self.cnc_do.scan
+
+    def poll_correction(self):
+        if not self.work or self.work[0].poll() is None:
+            return
+        (process, scan), self.work = self.work, None
+        found, reason = rehearsal.result(process)
+        if scan is not self.cnc_do.scan:    # Zero or map changed meanwhile.
+            return
+        if found:
+            self.corrected = found
+            self.fill('corrected')
+            self.show_depth()
+            self.say(tr('Fichier corrigé prêt, hauteur appliquée une seule fois'), 'ok')
+        else:
+            self.say(words(reason), 'bad')
+
+    # Guide.
+    def advise(self):
+        """One next step: (sentence, button, action or None)."""
+        s = self.cnc_do
+        if s.state == 'FAULT':
+            return tr(FAULTS[s.fault.kind][1]), tr('Reconnecter la CNC virtuelle'), self.restart
+        if s.state == 'LOCKED':
+            return tr(FAULTS['LOCKED'][1]), tr('Déverrouiller'), s.unlock
+        if s.state == 'OPERATOR':
+            return s.message or tr(STATES['OPERATOR']), tr('Play'), s.play
+        if s.state == 'PARKED':
+            return tr(STATES['PARKED']), tr('Play'), s.play
+        if s.busy or s.state == 'CONNECTING':
+            return '', '', None
+        work = self.following_work() if self.settings else None
+        if self.tool_used and work and not any(k[0] == work for k in self.finished):
+            if WORKS[work][2] != self.face:
+                return tr('Cette face est finie. Retourner la plaque sur ses deux trous.'), tr('Plaque retournée'), self.flip
+            return tr('Opération suivante : {}. Monter la bonne fraise.').format(tr(WORKS[work][0])), tr('Fraise changée'), self.tool_changed
+        if not (s.zeroed['X'] and s.zeroed['Y']):
+            return tr('1. Amener la fraise au-dessus du coin de la plaque.'), tr('C’est ici : zéro X et Y'), lambda: self.ask(s.zero, 'XY')
+        probing = not s.zeroed['Z'] or work in COPPER and (not s.scan or s.scan['status'] != 'DONE')
+        if self.settings and probing and not s.clip_seen or not s.zeroed['Z'] and not s.clip_seen:
+            return tr('2. Brancher la pince, puis toucher la plaque avec elle : UndA vérifie la sonde.'), tr('Simuler ce contact'), self.touch_plate
+        if not s.zeroed['Z']:
+            return tr('3. Le zéro Z se fait seul, par deux contacts concordants.'), tr('Palper le zéro Z'), lambda: self.ask(s.probe_zero)
+        if not self.settings:
+            return tr('Ouvrir un kit dans UndA pour palper une carte.'), '', None
+        if work is None and self.finished:
+            return tr('Toutes les opérations sont finies.'), '', None
+        if work and WORKS[work][2] != self.face:
+            return tr('Cette face est finie. Retourner la plaque sur ses deux trous.'), tr('Plaque retournée'), self.flip
+        if work and work not in COPPER:
+            if not self.free.get_active():
+                return tr('Retirer la pince de la fraise.'), tr('Pince retirée, fraise libre'), lambda: self.free.set_active(True)
+            return tr('Tout est prêt pour : {}').format(tr(WORKS[work][0])), tr('Lancer cette opération'), lambda: self.run_work(work)
+        if not s.scan:
+            return tr('4. Mesurer la plaque. Les points douteux sont repris tout seuls.'), tr('Palper toute la plaque'), lambda: self.scan(False)
+        if s.scan['status'] == 'CHECK':
+            return tr(CHECK), tr('Contrôler trois points'), lambda: self.ask(s.check)
+        if s.scan['status'] == 'DRIFT':
+            return tr('Contrôler la fraise et les brides, puis recommencer.'), tr('Palper toute la plaque'), lambda: self.scan(False)
+        if s.scan['status'] != 'DONE':
+            return tr('Le relevé est incomplet : les points déjà mesurés sont gardés.'), tr('Reprendre le palpage'), lambda: self.scan(True)
+        if not self.corrected:
+            text = tr('5. Calculer la profondeur avec la formule adaptative FIKA.')
+            return (text, tr('Calcul en cours…'), None) if self.work else (text, tr('Calculer la gravure'), self.correct)
+        if not self.free.get_active():
+            return tr('6. Retirer la pince de la fraise.'), tr('Pince retirée, fraise libre'), lambda: self.free.set_active(True)
+        return tr('7. Tout est prêt. Le fichier choisi est affiché dans Parcours.'), tr('Lancer ce parcours'), self.start
+
+    def run_work(self, number):
+        key = next(k for k in self.files(number) if not self.finished.get((number, k), (0, 0, False))[2])
+        self.choice.set_active_id(key)
+        self.start()
+
+    def go(self):
+        action = self.advise()[2]
+        if action:
+            action()
+        self.show_state()
+
+    # Program.
+    def selected(self):
+        key = self.choice.get_active_id()
+        return self.corrected if key == 'corrected' else self.paths[int(key)] if key else None
+
+    def fill(self, wanted='0'):
+        self.choice.remove_all()
+        if self.corrected:
+            self.choice.append('corrected', tr('Gravure corrigée'))
+        for i, path in enumerate(self.paths):
+            self.choice.append(str(i), path.stem.replace('_', ' ')[:60])
+        self.choice.set_active_id(wanted)
+
+    def load(self):
+        path = self.selected()
+        try:
+            self.program = Program.load(path) if path else Program(BLANK)
+        except (OSError, ValueError) as exc:
+            self.program = Program(BLANK)
+            self.say(tr('Parcours refusé')+' · '+words(str(exc)), 'bad')
+        self.scene, self.drawn = Scene(self.program, [v[0] for _, v in self.before()]), 0
+        self.colour = WORKS.get(self.work_of(path), ('', 'ok'))[1]
+        self.repaint()
+
+    # Drawing.
+    def repaint(self):
+        self.colours = self.app.tokens
+        legend = [tr('À usiner'), tr('Déjà fait'), tr('Fraise et suite'), tr('Cuivre')]
+        self.plate = pixbuf(self.scene.base(self.colours, legend, self.scale, self.colour))
+        for (number, _), (program, count, _) in self.before():
+            Simulator.over(self.plate, self.scene.done(self.colours, program.lines[:count], self.scale, WORKS[number][1]))
+        if self.drawn:
+            Simulator.over(self.plate, self.scene.done(self.colours, self.program.lines[:self.drawn], self.scale, self.colour))
+        self.drawn_map = None
+        if self.depth_view:
+            self.show_depth()
+
+    def show_depth(self):
+        """Relief and asked depth, from the measured map and the corrected file."""
+        points = self.cnc_do.scan['points']
+        cuts = self.relief.depths(points, self.program)
+        if not cuts:
+            return
+        words = [tr('À mesurer'), tr('Mesuré'), tr('Mesuré deux fois'), tr('Douteux'), tr('Hauteur')]
+        ground = pixbuf(self.relief.ground(self.colours, points, {}, (), words, self.scale, True))
+        full = ground.copy()
+        Simulator.over(full, self.relief.depth(self.colours, points, cuts, tr('Profondeur demandée'), self.scale))
+        if not self.depth_view:
+            self.reveal = 0.0
+        self.depth_view = ground, full
+
+    def frame(self):
+        now = time.monotonic()
+        real, self.clock = min(now-self.clock, .12), now
+        left = real*int(self.speed.get_active_id())
+        while left > 0:
+            simulate(self.cnc_do, self.cnc, min(left, .2))
+            left -= .2
+        self.turn = (self.turn+real*1.6) % 1
+        self.poll_correction()
+        self.follow_state()
+        self.pulse, self.reveal = self.pulse+real/PULSE, self.reveal+real/REVEAL
+        self.draw()
+        self.show_state()
+        return True
+
+    def follow_state(self):
+        """What the end of an action brings: colour on the board, question about the origin."""
+        s, was = self.cnc_do, self.was
+        self.was = s.state
+        if s.busy:
+            self.close_prompt()
+        running = ('RUN', 'OPERATOR', 'DRAIN', 'RAISE', 'PARKED', 'RETURN', 'STOPPING')
+        if was in running and s.state in ('DONE', 'STOPPED') and not s.task:
+            if s.state == 'DONE':
+                self.drawn = len(self.program.lines)
+            self.keep_work(s.state == 'DONE')
+            self.repaint()
+            self.origin()
+        elif was in ('TASK', 'STARTING') and s.state == 'READY' and s.task in ('PROBE_Z', 'SCAN', 'CHECK'):
+            self.origin()
+
+    def draw_map(self):
+        """Probing: surface growing from the measures, needle at its real place."""
+        s, scan = self.cnc_do, self.cnc_do.scan
+        points = scan['points']
+        words = [tr('À mesurer'), tr('Mesuré'), tr('Mesuré deux fois'), tr('Douteux'), tr('Hauteur')]
+        key = len(points), sum(points.values()), len(scan['again']), len(scan['doubtful'])
+        if key != self.drawn_map:
+            self.drawn_map = key
+            self.layer = pixbuf(self.relief.ground(self.colours, points, scan['doubtful'], scan['again'], words, self.scale))
+        if self.cnc.contacts != self.contacts:
+            self.contacts, self.pulse = self.cnc.contacts, 0.0
+        left = [n for n in scan['order'] if n not in points][:4]
+        moving = Gtk.Settings.get_default().get_property('gtk-enable-animations')
+        view = self.layer.copy()
+        Simulator.over(view, self.relief.probe(self.colours, points, self.cnc.work, left if s.task == 'SCAN' else (),
+                                               self.pulse if moving else .3 if s.contact else None, s.contact, self.scale))
+        self.image.set_from_pixbuf(view)
+
+    def draw(self):
+        if self.colours is not self.app.tokens:
+            self.repaint()
+        s = self.cnc_do
+        if s.task in ('SCAN', 'CHECK') and s.scan and (s.busy or s.scan['status'] != 'DONE'):
+            self.draw_map()
+            return
+        if self.depth_view and not s.busy:
+            ground, full = self.depth_view
+            share = min(1.0, self.reveal) if Gtk.Settings.get_default().get_property('gtk-enable-animations') else 1.0
+            view = ground.copy()
+            wide = int(full.get_width()*(1-(1-share)**2))
+            if wide:
+                full.copy_area(0, 0, wide, full.get_height(), view, 0, 0)
+            self.image.set_from_pixbuf(view)
+            return
+        lines, running = self.program.lines, s.state in ('RUN', 'OPERATOR', 'DRAIN', 'RAISE', 'PARKED', 'RETURN')
+        index = min(s.track.index, s.confirmed) if running else self.drawn
+        if index < self.drawn:
+            self.drawn = 0
+            self.repaint()
+        if index > self.drawn:
+            Simulator.over(self.plate, self.scene.done(self.colours, lines[self.drawn:index], self.scale, self.colour))
+            self.drawn = index
+        moving = Gtk.Settings.get_default().get_property('gtk-enable-animations')
+        current = lines[index] if running and index < len(lines) else None
+        following = lines[index+1:max(s.confirmed, index+4)] if s.state == 'RUN' else ()
+        x, y, z = self.cnc.work
+        c = self.scene
+        inside = min(max(x, c.x0-3), c.x0+c.w+3), min(max(y, c.y0-3), c.y0+c.h), min(z, 10)
+        view = self.plate.copy()
+        Simulator.over(view, c.tool(self.colours, inside, self.cnc.spinning, self.turn if moving else .25, current, following, self.scale, self.colour))
+        self.image.set_from_pixbuf(view)
+
+    def show_state(self):
+        s = self.cnc_do
+        text = tr(TASKS[s.task]) if s.state in ('TASK', 'STARTING') and s.task else tr(STATES.get(s.state, 'CNC verrouillée'))
+        tint = {'FAULT': 'bad', 'LOCKED': 'bad', 'STOPPED': 'warn', 'PARKED': 'ok', 'DONE': 'ok'}.get(s.state, '')
+        if s.state == 'FAULT':
+            text = tr(FAULTS[s.fault.kind][0])
+        self.state.set_text(text)
+        self.tone(self.state, tint)
+        for k, name in enumerate('XYZ'):
+            self.figures[k].set_text(f'{name} {s.position[k]:.3f}' if s.position else f'{name} –')
+            sure = s.zeroed[name] and s.state != 'FAULT'
+            self.marks[k].set_text(tr('✓ zéro fait') if sure else tr('○ zéro à faire'))
+            self.tone(self.marks[k], 'ok' if sure else 'warn')
+        contact = tr('sonde en contact') if s.contact else ''
+        detail = self.said or (tr(s.notice) if s.notice and not s.busy else '') or contact
+        if s.state == 'FAULT':      # Nothing is certain any more, the spindle included.
+            detail = tr('Position et broche inconnues')
+        self.detail.set_text(detail or ' ')
+        good = s.notice in ('Palpage accepté', 'Relevé toujours valable', 'Zéro enregistré', 'Broche en marche', 'Broche arrêtée',
+                            'Au-dessus du zéro, à Z10', 'Zéro Z fait par deux contacts concordants')
+        self.tone(self.detail, 'bad' if s.state == 'FAULT' else self.tint if self.said else 'ok' if good else 'warn' if detail else '')
+        sentence, title, action = self.advise()
+        scanning = s.task == 'SCAN' and s.scan and s.busy
+        part = len(s.scan['points'])/len(s.scan['order']) if scanning else self.drawn/len(self.program.lines)
+        if scanning:
+            sentence = tr('{} points sur {}').format(len(s.scan['points']), len(s.scan['order']))
+            if s.scan['again']:
+                sentence += ' · '+tr('{} point(s) mesuré(s) de nouveau').format(len(s.scan['again']))
+        elif s.state in ('RUN', 'DRAIN', 'RAISE', 'RETURN'):
+            left = sum(line.seconds for line in self.program.lines[self.drawn:])
+            sentence = tr('reste environ {} min').format(math.ceil(left/60/max(s.factor, .1)))
+        self.advice.set_text(sentence or text)
+        self.show_works()
+        self.next.set_label(title or (tr('En cours…') if self.cnc_do.busy or not text else tr('Terminé') if self.finished and self.following_work() is None else '…'))
+        self.next.set_sensitive(bool(action))
+        self.gauge.set_fraction(min(1, part))
+        idle = s.state in ('READY', 'DONE', 'STOPPED')
+        jogging = idle or s.state in ('TASK', 'STARTING') and s.task == 'JOG'
+        for b in self.pad.values():
+            b.set_sensitive(jogging)
+        for b in (*self.zeros, self.touch, self.probe_z, self.changed, self.scan_new, self.around, self.launch, self.entry,
+                  self.home, self.up, self.spin, self.choice, self.free, self.turnover):
+            b.set_sensitive(idle)
+        points = s.scan and s.scan['points']
+        self.scan_on.set_sensitive(bool(idle and points and s.scan['status'] not in ('DONE', 'CHECK', 'DRIFT')))
+        self.scan_check.set_sensitive(bool(idle and points and s.scan['status'] in ('DONE', 'CHECK')))
+        self.halt.set_sensitive(s.busy)
+        self.pause.set_label(tr('Play') if s.state in ('PARKED', 'OPERATOR') else tr('Pause'))
+        self.pause.set_sensitive(s.state in ('RUN', 'PARKED', 'OPERATOR'))
+        self.spin.set_label(tr('Arrêter') if s.spinning else tr('Démarrer'))
+        self.spin_label.set_text(tr('Broche : état inconnu') if s.state == 'FAULT' else tr('Broche en marche') if s.spinning else tr('Broche arrêtée'))
+        self.tone(self.spin_label, 'bad' if s.state == 'FAULT' else 'warn' if s.spinning else '')
+        self.power.set_sensitive(idle and not s.spinning)
+        self.slow.set_sensitive(s.state == 'RUN' and s.factor > .5)
+        self.normal.set_sensitive(s.state == 'RUN' and s.factor < 1)
+        self.rate.set_text(f'{s.factor*100:.0f} %')
+        if points:
+            low, high = min(points.values()), max(points.values())
+            self.map_label.set_text(tr('{} points sur {}').format(len(points), len(s.scan['order']))
+                                    + ' · '+tr('plaque de {:.2f} à {:.2f} mm').format(low, high))
+        else:
+            self.map_label.set_text(tr('Aucun relevé pour ce zéro'))
+        self.show_console()
+
+    def show_works(self):
+        """Sign and word first, colour second."""
+        parts = []
+        for number, (name, colour, side) in WORKS.items():
+            if side in self.faces and self.files(number):
+                done, begun = self.is_done(number), any(k[0] == number for k in self.finished)
+                sign = '✓' if done else '◐' if begun else '○'
+                parts.append(f'<span foreground="{self.colours[colour if begun else "muted"]}">{sign}\u00a0{GLib.markup_escape_text(tr(name)).replace(chr(32), chr(160))}</span>')
+        self.works.set_markup('   '.join(parts))
+
+    def show_console(self):
+        last = self.cnc_do.traffic[-1] if self.cnc_do.traffic else None
+        if last is self.shown_line or self.book.get_current_page() != 3:
+            return
+        self.shown_line = last
+        self.text.get_buffer().set_text('\n'.join(f'{way} {text}' for _, way, text in list(self.cnc_do.traffic)[-150:]))
+        GLib.idle_add(self.bottom)
+
+    def bottom(self):
+        if not self.closed:
+            a = self.scroll.get_vadjustment()
+            a.set_value(a.get_upper())
+        return False
+
+    def close_all(self, *_):
+        self.closed = True
+        self.close_prompt()
+        GLib.source_remove(self.timer)
+        if self.work:
+            self.work[0].kill()
+            self.work[0].wait()
+        self.folder.cleanup()

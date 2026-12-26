@@ -144,3 +144,23 @@ interne, ni `engine/`. Détails et limites dans `docs/ESSAIS.md`.
 Lot `015_CAP041_BOMBE_S180_2PASSES_DECOUPE_2MM` : étape 09 à 2,0 mm, bornes
 `outline_depth_mm` et `outline_release_depth_mm` dans `unda/kits.py`. Sans ce champ,
 le moteur exige 2,3 mm. Les deux versions du lot 13 restent reconnues.
+
+## UndA 1.8.0 — autonome, étapes 1 et 2, 26 décembre 2026
+
+Chantier en cinq étapes, détails et limites dans `docs/ESSAIS.md`. Étape 1 : simulation seule.
+- unda/gcode.py : lecture et refus des parcours. unda/grbl.py : réponses de GRBL et réglages attendus de la CNC.
+- unda/virtual_cnc.py : CNC virtuelle. unda/sender.py : moteur d'envoi, une ligne confirmée à la fois, sans code de port.
+- unda/toolpath.py : vue 2.5D, affichage seul. unda/simulator.py : fenêtre « Simuler un parcours ».
+
+Poste CNC virtuel, 26 décembre 2026 (menu Plus) :
+- unda/station.py : axes, zéro, broche, palpage, relevé et console. Toute règle de sécurité est ici, jamais dans la fenêtre.
+- unda/desk.py : fenêtre du poste. unda/rehearsal.py : correction FIKA d'un relevé simulé, dans un processus et un dossier temporaires.
+- unda/style.py impose Adwaita comme base : ne jamais dépendre du thème du PC. Contrôle : tests/ui_theme.py.
+
+Étape 2, 26 décembre 2026 (menu Plus, « Lire la vraie CNC ») : lecture seule, accordée par Kiunda, hors gravure et broche coupée.
+- unda/reader.py : seul fichier qui ouvre le port, dans un processus séparé. Il n'écrit que les questions de `ASK`. Ne rien y ajouter
+  sans accord explicite : tout mouvement, zéro, déverrouillage ou réglage appartient à l'étape 3 ou après.
+- unda/machine.py : fenêtre de lecture. tests/fake_port.py : faux port série. Aucun test n'ouvre un vrai port.
+- unda/relief.py : relief du palpage et profondeur demandée, affichage seul. `WORKS` dans unda/desk.py : ordre, face et couleur des opérations.
+
+Le moteur du poste virtuel tourne encore dans la fenêtre : le séparer avant de le relier à la vraie CNC. Il ne doit pas lire l'état interne de la CNC virtuelle, seulement ses réponses.

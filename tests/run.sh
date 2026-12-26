@@ -18,11 +18,9 @@ start() {
   names="$names $name"
   ( if "$@" >"$out/log/$name" 2>&1; then echo 0; else echo 1; fi >"$out/log/$name.rc" ) &
 }
-# Un seul travail graphique : deux xvfb-run -a simultanés peuvent choisir le même écran.
-graphical() {
-  xvfb-run -a /usr/bin/python3 -B tests/ui.py "$v2" "$v3" &&
-    GDK_BACKEND=x11 GTK_THEME=Yaru-dark xvfb-run -a /usr/bin/python3 -B tests/ui_settings.py "$v3"
-}
+# Un écran numéroté par travail : deux xvfb-run -a simultanés peuvent choisir le même.
+# x11 : sous Wayland, les fenêtres s'ouvriraient sur le vrai bureau.
+screen() { n=$1; shift; env GDK_BACKEND=x11 xvfb-run -n "$n" -s "-screen 0 1366x768x24" /usr/bin/python3 -B "$@"; }
 start unitaires /usr/bin/python3 -B -m unittest discover -s tests
 start lanceurs sh tests/launchers.sh
 start diagnostics /usr/bin/python3 -B tools/diagnostics/tests_diagnostic_palpage.py
@@ -32,7 +30,12 @@ else echo "NON LANCÉ  extension : javac et UGS_ROOT requis"; fi
 if [ "$#" = 2 ]; then
   start rejeu-v2 /usr/bin/python3 -B tests/replay.py "$v2"
   start rejeu-v3 /usr/bin/python3 -B tests/replay.py "$v3"
-  if command -v xvfb-run >/dev/null; then start interface graphical
+  if command -v xvfb-run >/dev/null; then
+    start interface screen 231 tests/ui.py "$v2" "$v3"
+    start reglages env GTK_THEME=Yaru-dark GDK_BACKEND=x11 xvfb-run -n 234 -s "-screen 0 1366x768x24" /usr/bin/python3 -B tests/ui_settings.py "$v3"
+    start simulation screen 235 tests/ui_simulation.py "$v3"
+    start lecture screen 236 tests/ui_machine.py
+    start poste screen 232 tests/ui_desk.py "$v3"; start operations screen 233 tests/ui_works.py "$v3"; start themes env GDK_BACKEND=x11 /usr/bin/python3 -B tests/ui_theme.py
   else echo "NON LANCÉ  interface : xvfb-run requis"; fi
 else echo "NON LANCÉ  rejeux et interface : deux kits R4 requis"; fi
 wait

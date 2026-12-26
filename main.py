@@ -30,16 +30,16 @@ def main():
     from gi.repository import GLib
     GLib.set_prgname('unda')
     GLib.set_application_name('UndA')
-    from unda.app import Gtk,App
+    from unda.app import Gtk,App,notice
     with (core.DATA/'unda.lock').open('a') as lock:
         try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         except BlockingIOError:
-            Gtk.MessageDialog(text=tr('UndA est déjà ouvert.'),buttons=Gtk.ButtonsType.OK).run()
+            notice(tr('UndA est déjà ouvert.'))
             return
         try:
             bridge.check_installation()
         except ValueError as e:
-            Gtk.MessageDialog(text=tr(str(e)),buttons=Gtk.ButtonsType.OK).run()
+            notice(tr(str(e)))
             return
         app=App()
         if len(sys.argv)==2:app.import_file(Path(sys.argv[1]).absolute())

@@ -20,6 +20,13 @@ def shot(n,window=None):
     win=(window or a).get_window()
     pix=Gdk.pixbuf_get_from_window(win,0,0,win.get_width(),win.get_height())
     if os.getenv('UNDA_PREVIEW'):pix.savev(str(Path(os.environ['UNDA_PREVIEW'])/(n+'.png')),'png',[],[])
+def turned(orientation):
+    # The size change comes back from the display a little later.
+    end=time.time()+5
+    while a.columns.get_orientation()!=orientation and time.time()<end:
+        while Gtk.events_pending():Gtk.main_iteration()
+        time.sleep(.02)
+    return a.columns.get_orientation()==orientation
 shot('initial')
 for name in sys.argv[1:]:
     a.import_file(Path(name))
@@ -34,11 +41,11 @@ for name in sys.argv[1:]:
             print(a.kit.get_text(),a.board.get_active_id(),a.face.get_active_id(),a.grid.get_text())
     a.resize(660,610)
     wait()
-    assert a.columns.get_orientation()==Gtk.Orientation.VERTICAL
+    assert turned(Gtk.Orientation.VERTICAL)
     shot('kit')
     a.resize(920,700)
     wait()
-    assert a.columns.get_orientation()==Gtk.Orientation.HORIZONTAL
+    assert turned(Gtk.Orientation.HORIZONTAL)
 
 if a.pin:
     from unittest.mock import patch
