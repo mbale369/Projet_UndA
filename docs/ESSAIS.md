@@ -1,3 +1,8 @@
+# UndA 1.8.1 — 26 décembre 2026, accueil
+
+Le poste CNC virtuel a son bouton sur l'accueil et la version est affichée à côté du nom. Un second clic rouvre le
+même poste, avec ses zéros et ses opérations finies. Aucun changement pour UGS, les kits ou la correction.
+
 # UndA 1.8.0 — 26 décembre 2026, étape 2 (lecture de la vraie CNC) et animations
 
 **Aucun essai sur la vraie CNC : aucun adaptateur USB n'était branché.** La lecture est testée sur un faux port série

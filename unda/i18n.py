@@ -620,4 +620,5 @@ EN.update({
 'Données illisibles : ce n’est peut-être pas la CNC':'Unreadable data: this may not be the CNC',
 'Position machine absente du rapport ($10)':'Machine position missing from the report ($10)',
 'Terminé':'Finished',
+'Le poste virtuel travaille : l’arrêter avant de changer de carte.':'The virtual desk is working: stop it before changing board.',
 })

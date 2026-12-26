@@ -7,7 +7,7 @@ from pathlib import Path
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1])]
 import isolation  # noqa: E402
 os.environ['LANG'] = 'fr_FR.UTF-8'
-from unda import core  # noqa: E402
+from unda import __version__, core  # noqa: E402
 from unda.app import App, Gdk, Gtk, prefs  # noqa: E402
 
 app = App()
@@ -46,8 +46,11 @@ d.destroy()
 app.import_file(Path(sys.argv[1]))
 assert spin(20, lambda: app.pin and not app.busy)
 before = sorted(str(p) for p in core.DATA.rglob('*'))
-app.open_desk()
+app.desk_button.clicked()
 d = app.station
+app.desk_button.clicked()
+assert app.station is d, 'Le second clic a perdu le poste ouvert'
+assert app.version.get_text() == __version__
 s = lambda: d.cnc_do
 idle(d)
 shot(d, 'poste-depart')

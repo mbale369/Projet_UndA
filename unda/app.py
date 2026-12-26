@@ -9,6 +9,7 @@ gi.require_version('Gtk','3.0')
 gi.require_version('Gdk','3.0')
 from gi.repository import Gtk,Gdk,GLib,Gio,GObject,GdkPixbuf
 from . import preferences as prefs, settings, ports
+from . import __version__
 from .i18n import tr
 
 ICON=core.ROOT/'unda/icon.svg'
@@ -173,7 +174,13 @@ class App(Gtk.Window):
         logo=Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_size(str(ICON),44,44))
         head.add(logo)
         name=box(gap=0)
-        name.add(label('UndA','brand'))
+        title=box(True,8)
+        title.add(label('UndA','brand'))
+        self.version=label(__version__,'badge')
+        self.version.set_valign(Gtk.Align.END)
+        self.version.set_margin_bottom(5)
+        title.add(self.version)
+        name.add(title)
         motto=label()
         self.word(motto.set_text,'Palpage et gravure, pas à pas')
         name.add(motto)
@@ -187,14 +194,16 @@ class App(Gtk.Window):
         more=Gtk.MenuButton()
         self.word(more.set_label,'Plus')
         menu=Gtk.Menu()
-        for key,action in (('Lire la vraie CNC',self.open_machine),('Poste CNC virtuel',self.open_desk),('Simuler un parcours',self.simulate),('Préparer les pauses à 10 mm',self.prepare_checkpoints),('Guide',self.guide)):
+        for key,action in (('Lire la vraie CNC',self.open_machine),('Simuler un parcours',self.simulate),('Préparer les pauses à 10 mm',self.prepare_checkpoints),('Guide',self.guide)):
             item=Gtk.MenuItem(label='')
             self.word(item.set_label,key)
             item.connect('activate',lambda _,run=action:run())
             menu.append(item)
         menu.show_all()
         more.set_popup(menu)
-        for widget in (self.history,self.diagnose_button,self.gear,more):
+        self.desk_button=button('',self.open_desk)
+        self.word(self.desk_button.set_label,'Poste CNC virtuel')
+        for widget in (self.desk_button,self.history,self.diagnose_button,self.gear,more):
             widget.set_valign(Gtk.Align.CENTER)
             head.add(widget)
         outer.add(head)
@@ -351,6 +360,15 @@ class App(Gtk.Window):
         from . import desk
         board,face=self.board.get_active_id(),self.face.get_active_id() or 'a'
         faces=self.boards[board] if self.pin and board in (self.boards or {}) else {}
+        # A second click brings the same desk back, with its zeros and finished work.
+        open_now,wanted=getattr(self,'station',None),(self.pin,board,face)
+        if open_now and not open_now.closed:
+            if self.station_for==wanted:return open_now.present()
+            if open_now.cnc_do.busy:
+                open_now.present()
+                return self.say(tr('Le poste virtuel travaille : l’arrêter avant de changer de carte.'),'warn')
+            open_now.destroy()
+        self.station_for=wanted
         self.station=desk.Desk(self,self.pin,board,face,{k:v[1] for k,v in faces.items()})
 
     def open_machine(self):

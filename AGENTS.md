@@ -152,7 +152,7 @@ Chantier en cinq étapes, détails et limites dans `docs/ESSAIS.md`. Étape 1 : 
 - unda/virtual_cnc.py : CNC virtuelle. unda/sender.py : moteur d'envoi, une ligne confirmée à la fois, sans code de port.
 - unda/toolpath.py : vue 2.5D, affichage seul. unda/simulator.py : fenêtre « Simuler un parcours ».
 
-Poste CNC virtuel, 26 décembre 2026 (menu Plus) :
+Poste CNC virtuel, 26 décembre 2026 (bouton de l'accueil depuis la 1.8.1, version affichée à côté du nom) :
 - unda/station.py : axes, zéro, broche, palpage, relevé et console. Toute règle de sécurité est ici, jamais dans la fenêtre.
 - unda/desk.py : fenêtre du poste. unda/rehearsal.py : correction FIKA d'un relevé simulé, dans un processus et un dossier temporaires.
 - unda/style.py impose Adwaita comme base : ne jamais dépendre du thème du PC. Contrôle : tests/ui_theme.py.
