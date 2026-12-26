@@ -10,14 +10,14 @@ import threading
 import gi
 gi.require_version('Gdk', '3.0')
 gi.require_version('Gtk', '3.0')
-from gi.repository import Gdk, Gio, GLib, Gtk
-from . import __version__, bridge, core, driver, grbl, ports, power, preferences as prefs, settings, style
-from .app import ICON, App, board_name, box, button, label, reveal
+from gi.repository import Gdk, Gio, GLib, Gtk, Pango
+from . import __version__, bridge, core, driver, files, grbl, ports, power, preferences as prefs, settings, style
+from .app import ICON, App, board_name, button, label, reveal
 from .desk import Desk
 from .i18n import tr
 from .relief import Relief
 from .remote import Remote
-from .simulator import STATES, steps
+from .simulator import STATES, steps, words
 from .station import grid
 
 FOLDER = core.DATA/'poste'
@@ -152,8 +152,8 @@ class Home(Desk):
     launch_engine = staticmethod(driver.start)      # Replaced by the tests.
     question = App.question
 
-    def __init__(self, path=None):
-        self.built = False
+    def __init__(self, paths=()):
+        self.built, self.agreed = False, set()
         self.boards, self.title_of_kit, self.importing = {}, '', False
         self.practice = None
         self.kept = None                # Latest height map written on the disk.
@@ -163,7 +163,6 @@ class Home(Desk):
         super().__init__(Skin())
         self.built = True
         self.set_title('UndA')
-        self.set_position(Gtk.WindowPosition.CENTER)
         self.set_icon_from_file(str(ICON))
         self.size.set_active_id(prefs.current['step'])
         self.power.set_value(prefs.current['spindle'])
@@ -175,8 +174,8 @@ class Home(Desk):
         self.drag_dest_add_uri_targets()
         self.connect('drag-data-received', self.dropped)
         self.fill_menu()
-        if path:
-            self.open_kit(path)
+        if paths:
+            self.open(paths)
         else:
             self.reopen()
 
@@ -186,7 +185,7 @@ class Home(Desk):
 
     # Building.
     def head(self, top):
-        self.kit_button = Gtk.MenuButton(label=tr('Ouvrir un kit'))
+        self.kit_button = Gtk.MenuButton(label=tr('Ouvrir'))
         self.kit_button.set_name('secondary')
         self.kit_menu = Gtk.Menu()
         self.kit_button.set_popup(self.kit_menu)
@@ -200,17 +199,14 @@ class Home(Desk):
             menu.append(item)
         menu.show_all()
         more.set_popup(menu)
-        for widget in (self.kit_button, self.gear, more):
+        self.link_button = button('', self.plug)
+        for widget in (self.kit_button, self.link_button, self.gear, more):
             top.add(widget)
 
     def line(self, outer):
-        row = box(True, 10)
         self.link_note = label('', 'warning')
-        self.link_note.set_max_width_chars(110)
-        row.pack_start(self.link_note, True, True, 0)
-        self.link_button = button('', self.plug, 'small')
-        row.add(self.link_button)
-        outer.add(row)
+        self.link_note.set_max_width_chars(60)
+        outer.add(self.link_note)
 
     # Kit.
     def fill_menu(self):
@@ -224,62 +220,158 @@ class Home(Desk):
                 self.kit_menu.append(item)
         if self.boards:
             self.kit_menu.append(Gtk.SeparatorMenuItem())
-        item = Gtk.MenuItem(label=tr('Changer de kit') if self.boards else tr('Ouvrir un kit'))
-        item.connect('activate', lambda *_: self.choose())
-        self.kit_menu.append(item)
+        for text, folder in (('Ouvrir un fichier ou un ZIP…  (Ctrl+O)', False), ('Ouvrir un dossier…', True)):
+            item = Gtk.MenuItem(label=tr(text))
+            item.connect('activate', lambda _, f=folder: self.choose(f))
+            self.kit_menu.append(item)
+        if prefs.current['recent']:
+            self.kit_menu.append(Gtk.SeparatorMenuItem())
+            title = Gtk.MenuItem(label=tr('Récents'), sensitive=False)
+            self.kit_menu.append(title)
+        for path in map(Path, prefs.current['recent']):
+            item = Gtk.MenuItem(label=path.name)
+            item.get_child().set_ellipsize(Pango.EllipsizeMode.MIDDLE)
+            item.get_child().set_max_width_chars(48)
+            item.set_tooltip_text(str(path))
+            item.connect('activate', lambda _, p=path: self.open([p]))
+            self.kit_menu.append(item)
         self.kit_menu.show_all()
-        self.kit_button.set_label(board_name(self.board)+' · '+tr('Face')+' '+self.face.upper() if self.board else tr('Ouvrir un kit'))
+        self.kit_button.set_label(board_name(self.board)+' · '+tr('Face')+' '+self.face.upper() if self.board else
+                                  self.title_of_kit if self.items else tr('Ouvrir'))
+        name = self.kit_button.get_child()
+        name.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
+        name.set_max_width_chars(26)
         self.kit_button.set_tooltip_text(self.title_of_kit)
 
     def reopen(self):
         """Last kit, already verified when it was imported and verified again here."""
         source = core.DATA/'kits'/prefs.current['kit']/'source.zip'
         if prefs.current['kit'] and source.is_file():
-            self.open_kit(source, (prefs.current['board'], prefs.current['face']))
+            self.open([source], (prefs.current['board'], prefs.current['face']))
+        elif prefs.current['files']:
+            self.open(list(map(Path, prefs.current['files'])))
 
-    def choose(self):
-        dialog = Gtk.FileChooserNative.new(tr('Ouvrir le kit ZIP'), self, Gtk.FileChooserAction.OPEN, tr('Ouvrir'), tr('Annuler'))
-        found = Gtk.FileFilter()
-        found.set_name(tr('Archives ZIP'))
-        found.add_pattern('*.[zZ][iI][pP]')
-        dialog.add_filter(found)
-        if dialog.run() == Gtk.ResponseType.ACCEPT:
-            self.open_kit(Path(dialog.get_filename()))
+    def choose(self, folder=False):
+        dialog = Gtk.FileChooserNative.new(tr('Ouvrir un dossier de G-code') if folder else tr('Ouvrir un kit, un ZIP ou des fichiers G-code'), self,
+                                           Gtk.FileChooserAction.SELECT_FOLDER if folder else Gtk.FileChooserAction.OPEN, tr('Ouvrir'), tr('Annuler'))
+        dialog.set_select_multiple(not folder)
+        if Path(prefs.current['folder'] or '/nowhere').is_dir():
+            dialog.set_current_folder(prefs.current['folder'])
+        if not folder:
+            for name, endings in (('Kits et G-code', ('.zip', *files.ENDINGS)), ('Tous les fichiers', ())):
+                kind = Gtk.FileFilter()
+                kind.set_name(tr(name))
+                for end in endings:
+                    kind.add_pattern('*'+''.join(f'[{c}{c.upper()}]' if c.isalpha() else c for c in end))
+                if not endings:
+                    kind.add_pattern('*')
+                dialog.add_filter(kind)
+        chosen = [Path(p) for p in dialog.get_filenames()] if dialog.run() == Gtk.ResponseType.ACCEPT else []
         dialog.destroy()
+        if chosen:
+            self.open(chosen)
+
+    def key(self, widget, event):
+        if event.state & Gdk.ModifierType.CONTROL_MASK and Gdk.keyval_name(event.keyval) in ('o', 'O'):
+            if self.kit_button.get_sensitive():
+                self.choose()
+            return True
+        return super().key(widget, event)
 
     def dropped(self, _, context, x, y, data, info, when):
         uris = data.get_uris()
-        path = Gio.File.new_for_uri(uris[0]).get_path() if len(uris) == 1 else None
-        if path and Path(path).is_file():
-            self.open_kit(Path(path))
+        paths = [Path(p) for p in (Gio.File.new_for_uri(u).get_path() for u in uris) if p]
+        if paths:
+            self.open(paths)
 
-    def open_kit(self, path, wanted=None):
+    def open(self, paths, wanted=None):
+        """A known kit keeps its whole guide. Anything else becomes a list of checked files."""
         if self.importing or self.cnc_do.busy:
             return
+        spindle = prefs.current['spindle']
         self.importing = True
         self.say(tr('Import et vérification…'))
         def work():
-            try:
-                found = core.load(path)
-            except (ValueError, OSError) as exc:
-                GLib.idle_add(done, None, str(exc))
-            else:
-                GLib.idle_add(done, found, '')
-        def done(found, reason):
+            found, items, reason = None, [], ''
+            if len(paths) == 1 and paths[0].suffix.lower() == '.zip':
+                try:
+                    found = core.load(paths[0])
+                    if not core.trusted(found[0]):
+                        found = None
+                except (ValueError, OSError) as exc:
+                    # A known kit that fails its checks is refused, never opened as plain files.
+                    if wanted or paths[0].is_file() and core.trusted(core.digest(paths[0])):
+                        GLib.idle_add(done, None, [], str(exc))
+                        return
+            if not found:
+                try:
+                    items = files.gather(paths, self.folder.name, spindle, lambda: self.closed)
+                except ValueError as exc:
+                    reason = str(exc)
+                except OSError:
+                    reason = 'Fichier illisible ou espace disque insuffisant'
+            GLib.idle_add(done, found, items, reason)
+        def done(found, items, reason):
             self.importing = False
             if self.closed:
                 return False
+            if reason:
+                self.say(tr('Action refusée · ')+words(reason), 'bad')
+                return False
+            if not wanted:
+                self.record(paths, bool(found))
             if not found:
-                self.say(tr('Action refusée · ')+tr(reason), 'bad')
+                self.take(items, paths)
                 return False
-            if not core.trusted(found[0]):
-                self.say(tr('Kit générique en aperçu. Empreinte de confiance requise.'), 'warn')
-                return False
+            self.items = []
             self.pin, self.title_of_kit, self.boards = found
             board, face = wanted if wanted and wanted[1] in self.boards.get(wanted[0], ()) else (next(iter(self.boards)), None)
             self.pick(board, face or next(iter(self.boards[board])), True)
             return False
         threading.Thread(target=work, daemon=True).start()
+
+    def record(self, paths, kit):
+        """Recent files and last folder. Never a reason to refuse a file."""
+        fresh = [str(p) for p in paths][:20]
+        recent = (fresh+[p for p in prefs.current['recent'] if p not in fresh])[:8]
+        try:
+            prefs.persist({**prefs.current, 'recent': recent, 'folder': str(paths[0].parent), 'files': [] if kit else fresh})
+        except (OSError, ValueError):
+            pass
+
+    def take(self, items, paths):
+        """Files without a kit. The zeros stay from one file to the next, not from a kit."""
+        if self.boards and self.cnc_do.position:
+            self.cnc_do.forget('XYZ')
+        self.items, self.paths, self.boards = items, [i.path for i in items], {}
+        self.pin, self.board, self.face, self.faces = '', '', 'a', {}
+        self.title_of_kit = paths[0].name if len(paths) == 1 else tr('{} fichiers').format(len(paths))
+        self.finished, self.cut, self.tool_used, self.agreed = {}, set(), False, set()
+        self.new_map()
+        good = [str(k) for k, i in enumerate(items) if not i.error]
+        self.fill(good[0] if good else '0')
+        self.load()
+        self.book.set_current_page(2)
+        if good:
+            text = tr('{} fichier(s) prêt(s)').format(len(good))
+            if len(good) < len(items):
+                text += ' · '+tr('{} refusé(s), raison dans la liste').format(len(items)-len(good))
+            if paths[0].suffix.lower() == '.zip':
+                text += ' · '+tr('ZIP sans kit reconnu : ni palpage, ni formule adaptative')
+            self.say(text, 'ok' if len(good) == len(items) else 'warn')
+        self.remember()
+
+    def start(self):
+        """Files of unknown origin: size, depth and changes are agreed once before the real machine."""
+        key = self.choice.get_active_id()
+        if self.items and self.ready and key not in self.agreed:
+            item = self.items[int(key)]
+            text = '\n'.join([item.detail, '', *('• '+words(n) for n in item.notes),
+                              tr('Comparer ces dimensions et cette profondeur à votre plaque. Ce fichier est usiné tel quel, sans suivre le relief.')])
+            if not self.question(tr('Lancer « {} » ?').format(item.title), text, tr('Lancer'))[0]:
+                return
+            self.agreed.add(key)
+        super().start()
 
     def pick(self, board, face, fresh=False):
         """Another board or side: every origin must be made again."""
@@ -503,8 +595,8 @@ class Home(Desk):
         if s.state == 'OFF':
             if self.importing:
                 return tr('Import et vérification…'), '…', None
-            if not self.pin:
-                return tr('Ouvrir le kit de la carte à graver.'), tr('Ouvrir un kit'), self.choose
+            if not self.pin and not self.items:
+                return tr('Ouvrir un kit, un dossier ou des fichiers G-code.'), tr('Ouvrir'), self.choose
             return tr('Brancher la CNC en USB et l’alimenter. Garder la broche coupée à son interrupteur.'), tr('Connecter la CNC'), self.restart
         if s.state == 'FAULT' and s.fault.kind == 'SETTINGS' and s.differences:
             return tr('Ce ne sont pas les réglages connus de l’atelier. Rien n’a été envoyé.'), tr('Voir les différences'), self.differences
@@ -543,7 +635,7 @@ class Home(Desk):
         if self.practice and not self.practice.closed:
             self.practice.present()
             return
-        self.practice = Desk(self.app, self.pin, self.board, self.face, self.faces)
+        self.practice = Desk(self.app, self.pin, self.board, self.face, self.faces, self.items)
         self.practice.set_title(tr('Entraînement sans machine')+' · UndA')
 
     def classic(self):

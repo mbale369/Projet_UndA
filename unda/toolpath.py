@@ -86,6 +86,10 @@ class Scene:
         out += [f'<path d="{self._trace(lines, "rapid")}" {line} stroke-width=".7" stroke-opacity=".3" stroke-dasharray="2 4"/>',
                 f'<path d="{self._trace(lines, "cut")}" {line} stroke-width="1" stroke-opacity=".62"/>',
                 f'<path d="{self._trace(lines, "hole")}" {line} stroke-width="1.1"/>']
+        if x0 <= 0 <= x1 and y0 <= 0 <= y1:         # Where the operator makes X0 Y0.
+            x, y = self.at(0, 0)
+            out += [f'<path d="M{x-9:.1f} {y:.1f}h18M{x-7*LEAN:.1f} {y+7:.1f}L{x+7*LEAN:.1f} {y-7:.1f}" stroke="{t["action"]}" stroke-width="2"/>',
+                    text(x-12, y+4, 'X0 Y0', 'end') if x > 70 else text(x+12, y+18, 'X0 Y0')]
         # Height gauge: the copper is the reference, below it is enlarged.
         zero = self.level(0)
         out += [f'<rect x="{GAUGE}" y="60" width="20" height="312" rx="10" fill="url(#g)" {edge}/>',

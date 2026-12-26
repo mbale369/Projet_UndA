@@ -175,3 +175,10 @@ confirme la connexion. Les règles ci-dessus restent entières pour l'agent et l
   le poste a poste.json et poste.lock. Ne pas mélanger les deux.
 - La simulation reste dans Plus → S'entraîner sans machine. unda/reader.py reste en lecture seule.
 - Tests : tests/test_driver.py et tests/ui_home.py.
+
+## UndA 2.1.0 — fenêtre souple et fichiers de toute origine, 26 décembre 2026
+
+- unda/foreign.py : G-code d'autres logiciels réécrit dans le vocabulaire de `gcode.py`, ou refusé avec sa ligne. Ne rien deviner.
+- unda/files.py : dossiers, ZIP et liste à l'écran. Un kit connu qui échoue à ses contrôles reste refusé, jamais ouvert en fichiers.
+- Fichiers sans kit : usinés tels quels, dimensions confirmées une fois avant la vraie machine (`Home.start`).
+- Fenêtre : au plus 960 × 530 au minimum, ARRÊTER, Pause et étape suivante hors de tout défilement. Tests : tests/ui_files.py.

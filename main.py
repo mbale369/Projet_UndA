@@ -50,6 +50,6 @@ def main():
             if len(files)==1:app.import_file(Path(files[0]).absolute())
         else:
             from unda.home import Home
-            app=Home(Path(files[0]).absolute() if len(files)==1 else None)
+            app=Home([Path(f).absolute() for f in files])
         Gtk.main()
 if __name__=='__main__':main()

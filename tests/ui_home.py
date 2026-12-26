@@ -31,7 +31,7 @@ def question(self, title, text, accept=None, optional=False):
 Home.question = question
 Home.launch_engine = staticmethod(lambda path, profile: launch(path, profile, SPEED))
 Home.stay_awake = lambda self: None
-home = Home(Path(sys.argv[1]).resolve())
+home = Home([Path(sys.argv[1]).resolve()])
 s = lambda: home.cnc_do
 
 
@@ -66,8 +66,8 @@ until(lambda: home.pin and not home.importing)
 assert s().state == 'OFF' and not any(b.get_sensitive() for b in home.pad.values()) and not home.launch.get_sensitive()
 assert 'Rien ne peut bouger' in home.link_note.get_text()
 assert home.book.get_n_pages() == 4, 'Les essais de la simulation sont visibles'
-w, h = home.get_size()
-assert w <= 1366 and h <= 768, (w, h)
+least = home.get_preferred_size()[0]     # 1024 x 600 without the bars of the desktop.
+assert least.width <= 960 and least.height <= 530, (least.width, least.height)
 shot('accueil-deconnecte')
 
 # Refused question, then no adapter: no process at all.

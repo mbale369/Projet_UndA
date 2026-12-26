@@ -43,6 +43,11 @@ label {color:$text; font-size:15px; text-shadow:none; opacity:1;}
 #fine.ok {color:$ok;} #fine.warn {color:$warn;} #fine.bad {color:$bad;}
 
 #panel,.card {background-color:$surface; background-image:linear-gradient(150deg,$alt,$surface 46%); border:1px solid $border; border-radius:14px; padding:16px;}
+.card.tight {padding:9px 12px;}
+#tabs > header tab {padding:7px 10px;} .segments button {padding:7px 9px;}
+#files row {padding:3px 8px;}
+#files {border:1px solid $border; border-radius:9px;}
+#badge.bad {color:$bad;}
 .pill {background:$surface; border:1px solid $border; border-radius:16px; padding:5px 13px;}
 .notice {background:$surface; border:1px solid $border; border-left:4px solid $titanium; border-radius:10px; padding:10px 14px;}
 .notice.ok {border-left-color:$ok;} .notice.warn {border-left-color:$action;} .notice.bad {border-left-color:$bad;}
@@ -60,7 +65,7 @@ button:focus,entry:focus,spinbutton:focus,combobox button:focus,switch:focus,row
 #action:disabled {background:$surface; border:1px dashed $control;} #action:disabled label {color:$muted;}
 #stop {background:$bad; border-color:$bad;} #stop label {color:$ink; font-weight:bold;} #stop:hover {background:$text;}
 #stop:disabled {background:$surface; border:1px dashed $control;} #stop:disabled label {color:$muted;}
-#axis {padding:3px; min-width:56px; min-height:44px;} #axis label {font-size:14px; font-weight:bold;}
+#axis {padding:3px; min-width:56px; min-height:40px;} #axis label {font-size:14px; font-weight:bold;}
 #figure {color:$strong; font-size:23px; font-weight:bold;} #small {padding:4px 10px;}
 #console,#console text {font-family:monospace; font-size:13px; background:$bg; color:$text;}
 #drop {background:$alt; border:1px dashed $control; padding:12px;} #drop:hover {background:$raised; border-color:$action;}

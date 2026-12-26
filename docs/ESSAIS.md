@@ -1,3 +1,21 @@
+# UndA 2.1.0 — 26 décembre 2026, fenêtre souple et fichiers de toute origine
+
+**Aucun essai sur la vraie CNC.** Tout est joué sur un faux port relié à la CNC virtuelle.
+
+- Fenêtre : elle demandait 1179 × 738 au minimum et débordait sur un écran de 1366 × 768 une fois les barres du bureau
+  retirées. Elle descend à 780 × 501, s'agrandit seule sur un petit écran et le dessin suit la place disponible.
+  ARRÊTER, Pause et l'étape suivante restent visibles sans défiler ; seule la colonne de droite défile.
+- Tailles essayées : 800 × 531, 960 × 530, 1024 × 531, 1300 × 699, 1366 × 768 et 1920 × 1000, en clair ou en sombre.
+- Fichiers : kit, ZIP, dossier ou plusieurs G-code (.ngc .gcode .nc .tap .cnc .gc .g), menu Récents, Ctrl+O, glisser-déposer.
+  La liste montre dimensions, profondeur, durée et broche ; un fichier refusé y affiche sa raison et ne peut pas être lancé.
+- Traduction vers le vocabulaire strict (`unda/foreign.py`) : pouces, déplacements relatifs, arcs en R, cycles de perçage,
+  retour machine remplacé par une montée à Z10, un travail par fraise. Un fichier déjà strict est envoyé sans changement.
+  Refusés : variables, autre origine que G54, rotation inverse, correction de rayon, fichier d'imprimante 3D.
+- Consigne S absente ou au-dessus de 1000 : remplacée par le réglage de broche, et annoncée avant le premier lancement.
+- Un kit connu dont les contrôles échouent est refusé, jamais ouvert comme de simples fichiers.
+- Limites : les fichiers sans kit sont usinés tels quels, sans palpage ni suivi du relief. Fichier entier à moins de 200 mm
+  de X0 Y0. Les exemples sont écrits pour les tests : aucun export réel de FlatCAM ou de Fusion n'a encore été essayé.
+
 # UndA 2.0.0 — 26 décembre 2026, poste relié à la vraie CNC
 
 **Aucun essai sur la vraie CNC : aucun adaptateur USB n'était branché.** Tout est joué sur un faux port série relié à la

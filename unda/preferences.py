@@ -12,7 +12,8 @@ PORT = re.compile(r'/dev/tty(?:USB|ACM)[0-9]{1,4}')
 
 
 # The control desk has its own file. It starts from the choices made in the classic version.
-DESK = dict(step='1.0', spindle=180, keyboard=False, kit='', board='', face='a', machine={})
+DESK = dict(step='1.0', spindle=180, keyboard=False, kit='', board='', face='a', machine={},
+            files=[], recent=[], folder='')
 desk = False
 # Settings of the controller which may differ from the workshop after a clear agreement.
 # Units, laser mode and spindle range never may: the files of the kits depend on them.
@@ -27,6 +28,9 @@ def validate_desk(data):
         or type(values['keyboard']) is not bool or values['face'] not in ('a', 'b')
         or not isinstance(values['kit'], str) or not re.fullmatch('([a-f0-9]{64})?', values['kit'])
         or not isinstance(values['board'], str) or len(values['board']) > 80
+        or not all(isinstance(values[k], list) and len(values[k]) <= 20 and all(isinstance(p, str) and p.startswith('/') for p in values[k])
+                   for k in ('files', 'recent')) or not isinstance(values['folder'], str)
+        or len(json.dumps([values['files'], values['recent'], values['folder']]).encode()) > 12000
         or not isinstance(machine, dict) or set(machine)-ADOPTED
         or not all(type(v) in (int, float) and 0 <= v <= 100000 for v in machine.values())):
         raise ValueError('Invalid preferences')
